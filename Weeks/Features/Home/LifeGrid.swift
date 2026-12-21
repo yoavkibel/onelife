@@ -13,19 +13,37 @@ struct LifeGrid: View {
     var formProgress: Double = 1
     var recolorProgress: Double = 0
     var showsPulse: Bool = true
+    /// Week indices that get a small dot (weeks with a note).
+    var marked: Set<Int> = []
+    /// When set, tapping a cell reports its week index.
+    var onSelectWeek: ((Int) -> Void)?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GridCanvas(snapshot: snapshot, segments: segments,
-                   formProgress: formProgress, recolorProgress: recolorProgress)
+                   formProgress: formProgress, recolorProgress: recolorProgress, marked: marked)
             .aspectRatio(CGFloat(LifeSnapshot.columns) / CGFloat(snapshot.lifespanYears), contentMode: .fit)
             .overlay {
-                if showsPulse {
+                if showsPulse && !reduceMotion {
                     PulseMarker(index: snapshot.currentIndex)
                         .transition(.opacity)
                 }
             }
+            .overlay {
+                if let onSelectWeek {
+                    GeometryReader { geo in
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { point in
+                                if let index = snapshot.index(at: point, width: geo.size.width) { onSelectWeek(index) }
+                            }
+                    }
+                }
+            }
             .accessibilityElement()
             .accessibilityLabel("Life grid. Week \(snapshot.currentWeekNumber) of \(snapshot.totalWeeks).")
+            .accessibilityAction(named: "Open this week") { onSelectWeek?(snapshot.currentIndex) }
     }
 }
 
@@ -35,6 +53,7 @@ private struct GridCanvas: View, Animatable {
     let segments: [GridSegment]
     var formProgress: Double
     var recolorProgress: Double
+    let marked: Set<Int>
 
     var animatableData: AnimatablePair<Double, Double> {
         get { AnimatablePair(formProgress, recolorProgress) }
@@ -96,12 +115,19 @@ private struct GridCanvas: View, Animatable {
 
             context.fill(lived, with: .color(Palette.lived))
             context.stroke(hollow, with: .color(Palette.remainingOutline), lineWidth: 0.6)
-            for category in segments.map(\.category) {
+            for segment in segments {
+                let category = segment.category
                 if let path = byCategory[category] {
                     context.fill(path, with: .color(Palette.fill(for: category)))
                 }
             }
             context.fill(currentPath, with: .color(Palette.amber))
+
+            var dots = Path()
+            for index in marked where index >= 0 && index < shown {
+                dots.addEllipse(in: rect(index).insetBy(dx: side * 0.3, dy: side * 0.3))
+            }
+            context.fill(dots, with: .color(Palette.text))
         }
     }
 }
