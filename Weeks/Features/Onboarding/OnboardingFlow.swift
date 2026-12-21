@@ -171,7 +171,7 @@ private struct DayStrip: View {
     var body: some View {
         GeometryReader { geo in
             HStack(spacing: 2) {
-                ForEach(LifeCategory.allCases) { c in
+                ForEach(LifeCategory.editable + [.free]) { c in
                     let h = hours.hours(for: c)
                     if h > 0 {
                         Rectangle()

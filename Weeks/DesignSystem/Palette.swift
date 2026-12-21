@@ -23,6 +23,7 @@ enum Palette {
         case .eating: return text.opacity(0.29)
         case .phone: return text.opacity(0.62)
         case .free: return amber
+        default: return text.opacity(0.42) // custom categories
         }
     }
 }

@@ -16,7 +16,7 @@ struct HomeView: View {
         LifeMath.snapshot(birthdate: profile.birthdate, lifespanYears: profile.lifespanYears, now: now)
     }
     private var segments: [GridSegment] {
-        TimeAllocation.segments(hours: profile.dailyHours, futureWeeks: snapshot.weeksLeft)
+        TimeAllocation.segments(plan: profile.plan, snapshot: snapshot)
     }
 
     var body: some View {

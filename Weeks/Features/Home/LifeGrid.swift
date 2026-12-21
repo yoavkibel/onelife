@@ -96,7 +96,7 @@ private struct GridCanvas: View, Animatable {
 
             context.fill(lived, with: .color(Palette.lived))
             context.stroke(hollow, with: .color(Palette.remainingOutline), lineWidth: 0.6)
-            for category in LifeCategory.allCases {
+            for category in segments.map(\.category) {
                 if let path = byCategory[category] {
                     context.fill(path, with: .color(Palette.fill(for: category)))
                 }
