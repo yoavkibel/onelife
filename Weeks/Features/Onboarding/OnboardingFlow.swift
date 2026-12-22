@@ -106,8 +106,6 @@ private struct BirthStep: View {
 private struct DayStep: View {
     @Bindable var vm: OnboardingViewModel
 
-    private let rows: [LifeCategory] = [.sleep, .work, .commute, .eating, .phone]
-
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             Text("A typical day.")
@@ -122,16 +120,14 @@ private struct DayStep: View {
                 .frame(height: 6)
                 .padding(.vertical, Spacing.s)
 
-            ForEach(rows) { category in
-                HourRow(category: category, vm: vm)
-            }
+            HourRows(hours: $vm.hours)
 
             Spacer(minLength: 0)
 
             HStack(alignment: .firstTextBaseline) {
                 Text("Free").labelStyle()
                 Spacer()
-                Text(format(vm.hours.freePerDay))
+                Text(vm.hours.freePerDay.hoursText)
                     .font(Typography.number)
                     .foregroundStyle(Palette.amber)
                 Text("h").font(Typography.caption).foregroundStyle(Palette.textSecondary)
@@ -141,29 +137,6 @@ private struct DayStep: View {
         .padding(.horizontal, Spacing.l)
         .padding(.bottom, Spacing.m)
     }
-
-    private func format(_ h: Double) -> String { h.formatted(.number.precision(.fractionLength(0...1))) }
-}
-
-private struct HourRow: View {
-    let category: LifeCategory
-    @Bindable var vm: OnboardingViewModel
-
-    var body: some View {
-        let value = vm.hours.hours(for: category)
-        HStack {
-            Text(category.label)
-                .font(Typography.body)
-                .foregroundStyle(Palette.text)
-            Spacer()
-            StepButton(systemName: "minus", isEnabled: value > 0) { vm.adjust(category, by: -0.5) }
-            Text(value.formatted(.number.precision(.fractionLength(0...1))))
-                .font(Typography.number)
-                .foregroundStyle(Palette.text)
-                .frame(minWidth: 56)
-            StepButton(systemName: "plus", isEnabled: vm.hours.total < 24) { vm.adjust(category, by: 0.5) }
-        }
-    }
 }
 
 private struct DayStrip: View {
@@ -171,7 +144,7 @@ private struct DayStrip: View {
     var body: some View {
         GeometryReader { geo in
             HStack(spacing: 2) {
-                ForEach(LifeCategory.allCases) { c in
+                ForEach(LifeCategory.editable + [.free]) { c in
                     let h = hours.hours(for: c)
                     if h > 0 {
                         Rectangle()
@@ -266,23 +239,7 @@ private struct WantMoreStep: View {
                 .foregroundStyle(Palette.text)
                 .padding(.top, Spacing.s)
 
-            FlowLayout(spacing: 10) {
-                ForEach(OnboardingViewModel.wantMoreOptions, id: \.self) { option in
-                    let on = vm.wantMore.contains(option)
-                    Button {
-                        Haptics.soft()
-                        withAnimation(Motion.fade) { vm.toggleWantMore(option) }
-                    } label: {
-                        Text(option)
-                            .font(Typography.body)
-                            .foregroundStyle(on ? Palette.background : Palette.text)
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: 44)
-                            .background(on ? Palette.text : .clear, in: Capsule())
-                            .overlay(Capsule().stroke(Palette.hairline, lineWidth: on ? 0 : 1))
-                    }
-                }
-            }
+            WantMoreChips(selection: $vm.wantMore)
 
             Spacer(minLength: 0)
             PrimaryButton(title: "Done") { onDone() }

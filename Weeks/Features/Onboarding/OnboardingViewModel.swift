@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import SwiftData
 
 @Observable
@@ -8,10 +9,6 @@ final class OnboardingViewModel {
         // TODO(Stage 3): add wake time + challenge choice, then Screen Time permission, after wantMore.
         case birth, day, reveal, wantMore
     }
-
-    static let wantMoreOptions = [
-        "time with friends", "exercise", "reading", "building something", "family"
-    ]
 
     var step: Step = .birth
 
@@ -54,26 +51,16 @@ final class OnboardingViewModel {
         lifespanYears = min(120, max(50, lifespanYears + delta))
     }
 
-    /// Changes one category by `delta` hours, keeping the whole day within 24h.
-    func adjust(_ category: LifeCategory, by delta: Double) {
-        var next = hours.hours(for: category) + delta
-        next = max(0, next)
-        if delta > 0 {
-            let room = 24 - hours.total
-            next = min(next, hours.hours(for: category) + max(0, room))
-        }
-        hours.set(category, to: next)
-    }
-
-    func toggleWantMore(_ item: String) {
-        if wantMore.contains(item) { wantMore.remove(item) } else { wantMore.insert(item) }
-    }
-
     func finish(in context: ModelContext) {
-        let ordered = Self.wantMoreOptions.filter { wantMore.contains($0) }
+        let ordered = WantMoreChips.options.filter { wantMore.contains($0) }
         context.insert(UserProfile(birthdate: birthdate, lifespanYears: lifespanYears,
                                    hours: hours, wantMore: ordered))
         context.insert(UserSettings())
-        try? context.save()
+        do {
+            try context.save()
+        } catch {
+            // SwiftData's autosave will try again; the inserted objects stay in the context.
+            Logger(subsystem: "weeks", category: "store").error("Saving onboarding failed: \(error)")
+        }
     }
 }

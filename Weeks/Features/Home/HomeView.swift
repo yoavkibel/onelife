@@ -11,12 +11,20 @@ struct HomeView: View {
     @State private var now = Date()
     @State private var mode: Mode = .remaining
     @State private var recolor = 0.0
+    @State private var showSettings = false
+    @State private var selectedWeek: SelectedWeek?
+    @Query private var entries: [WeekEntry]
+
+    private struct SelectedWeek: Identifiable { let id: Int }
 
     private var snapshot: LifeSnapshot {
         LifeMath.snapshot(birthdate: profile.birthdate, lifespanYears: profile.lifespanYears, now: now)
     }
     private var segments: [GridSegment] {
-        TimeAllocation.segments(hours: profile.dailyHours, futureWeeks: snapshot.weeksLeft)
+        TimeAllocation.segments(plan: profile.plan, snapshot: snapshot)
+    }
+    private var notedWeeks: Set<Int> {
+        Set(entries.compactMap { LifeMath.weekIndex(dayKey: $0.startDay, birthdate: profile.birthdate) })
     }
 
     var body: some View {
@@ -26,7 +34,8 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     header
                     modeToggle
-                    LifeGrid(snapshot: snapshot, segments: segments, recolorProgress: recolor)
+                    LifeGrid(snapshot: snapshot, segments: segments, recolorProgress: recolor,
+                             marked: notedWeeks, onSelectWeek: { selectedWeek = SelectedWeek(id: $0) })
                     legend
                     if !profile.wantMore.isEmpty {
                         Text("More of: " + profile.wantMore.joined(separator: ", ") + ".")
@@ -51,6 +60,24 @@ struct HomeView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = Date() }
         }
+        // Posted off the main thread, so hop back before touching state.
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            now = Date()
+        }
+        .sheet(isPresented: $showSettings) { SettingsView(profile: profile) }
+        .sheet(item: $selectedWeek) { week in
+            WeekDetailView(birthdate: profile.birthdate, totalWeeks: snapshot.totalWeeks, index: week.id)
+        }
+        #if DEBUG
+        .task {
+            // Launch arg `-openSheet settings|week` for inspecting sheets. Debug builds only.
+            switch UserDefaults.standard.string(forKey: "openSheet") {
+            case "settings": showSettings = true
+            case "week": selectedWeek = SelectedWeek(id: snapshot.currentIndex)
+            default: break
+            }
+        }
+        #endif
     }
 
     private var header: some View {
@@ -58,9 +85,22 @@ struct HomeView: View {
             Text("Week \(snapshot.currentWeekNumber.grouped)")
                 .font(Typography.hero)
                 .foregroundStyle(Palette.text)
-            Text("\(snapshot.weeksLeft.grouped) weeks left")
-                .font(Typography.headline)
-                .foregroundStyle(Palette.amber)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            HStack {
+                Text("\(snapshot.weeksLeft.grouped) weeks left")
+                    .font(Typography.headline)
+                    .foregroundStyle(Palette.amber)
+                Spacer()
+                Button { showSettings = true } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 18, weight: .light))
+                        .foregroundStyle(Palette.textSecondary)
+                        .frame(width: 44, height: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Edit your details")
+            }
         }
     }
 
@@ -135,6 +175,8 @@ struct HomeView: View {
     private func reset() {
         try? context.delete(model: UserProfile.self)
         try? context.delete(model: UserSettings.self)
+        try? context.delete(model: ChallengeResult.self)
+        try? context.delete(model: WeekEntry.self)
         try? context.save()
     }
     #endif

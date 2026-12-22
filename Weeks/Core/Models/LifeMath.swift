@@ -25,6 +25,14 @@ struct LifeSnapshot: Equatable {
     /// Filled cells before the current one.
     var livedCells: Int { currentIndex }
     var weeksLeft: Int { max(0, totalWeeks - currentWeekNumber) }
+
+    /// The week index under a point in a grid drawn `width` points wide.
+    func index(at point: CGPoint, width: CGFloat) -> Int? {
+        let pitch = width / CGFloat(Self.columns)
+        guard pitch > 0, point.x >= 0, point.y >= 0, point.x < width else { return nil }
+        let index = Int(point.y / pitch) * Self.columns + Int(point.x / pitch)
+        return index < totalWeeks ? index : nil
+    }
 }
 
 enum LifeMath {
@@ -42,5 +50,27 @@ enum LifeMath {
             lifespanYears: max(1, lifespanYears),
             weeksLived: weeksLived(birthdate: birthdate, now: now, calendar: calendar)
         )
+    }
+
+    /// The days covered by a 0-based life week: from its first day up to the next week's first day.
+    static func dateRange(week index: Int, birthdate: Date, calendar: Calendar = .current) -> DateInterval {
+        let birth = calendar.startOfDay(for: birthdate)
+        let start = calendar.date(byAdding: .day, value: index * 7, to: birth) ?? birth
+        let end = calendar.date(byAdding: .day, value: 7, to: start) ?? start
+        return DateInterval(start: start, end: end)
+    }
+
+    /// A date as yyyymmdd. Used to store per-week data by date, so it stays put if the birthdate is edited.
+    static func dayKey(_ date: Date, calendar: Calendar = .current) -> Int {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return (c.year ?? 0) * 10_000 + (c.month ?? 0) * 100 + (c.day ?? 0)
+    }
+
+    /// The life week a stored day key falls in, or nil if it is before birth.
+    static func weekIndex(dayKey key: Int, birthdate: Date, calendar: Calendar = .current) -> Int? {
+        let parts = DateComponents(year: key / 10_000, month: key / 100 % 100, day: key % 100)
+        guard let date = calendar.date(from: parts),
+              date >= calendar.startOfDay(for: birthdate) else { return nil }
+        return weeksLived(birthdate: birthdate, now: date, calendar: calendar)
     }
 }
