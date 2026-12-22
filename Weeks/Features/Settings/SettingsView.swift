@@ -12,6 +12,10 @@ struct SettingsView: View {
     @State private var gateOn = false
     @State private var wake = Date()
     @State private var challenge = ChallengeKind.mathSprint
+    #if DEBUG
+    // Launch arg `-openSheet blocking` (see HomeView). Debug builds only.
+    @State private var showBlocking = UserDefaults.standard.string(forKey: "openSheet") == "blocking"
+    #endif
 
     init(profile: UserProfile) {
         self.profile = profile
@@ -54,6 +58,18 @@ struct SettingsView: View {
                             .foregroundStyle(Palette.textSecondary)
                     }
 
+                    NavigationLink {
+                        BlockedSitesView()
+                    } label: {
+                        HStack {
+                            Text("Blocked websites")
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(Palette.textTertiary)
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .padding(.top, Spacing.s)
+
                     Text("More of").labelStyle().padding(.top, Spacing.m)
                     WantMoreChips(selection: $draft.wantMore)
                 }
@@ -63,6 +79,9 @@ struct SettingsView: View {
                 .padding(Spacing.l)
             }
             .background(Palette.background)
+            #if DEBUG
+            .navigationDestination(isPresented: $showBlocking) { BlockedSitesView() }
+            #endif
             .navigationTitle("Your life")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
