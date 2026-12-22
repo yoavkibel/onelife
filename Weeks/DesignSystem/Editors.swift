@@ -37,7 +37,7 @@ struct WantMoreChips: View {
                 let on = selection.contains(option)
                 Button {
                     Haptics.soft()
-                    withAnimation(Motion.fade) { _ = selection.formSymmetricDifference([option]) }
+                    withAnimation(Motion.fade) { selection.formSymmetricDifference([option]) }
                 } label: {
                     Text(option)
                         .font(Typography.body)

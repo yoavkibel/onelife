@@ -72,7 +72,7 @@ struct HomeView: View {
         .task {
             // Launch arg `-openSheet settings|week` for inspecting sheets. Debug builds only.
             switch UserDefaults.standard.string(forKey: "openSheet") {
-            case "settings": showSettings = true
+            case "settings", "blocking": showSettings = true
             case "week": selectedWeek = SelectedWeek(id: snapshot.currentIndex)
             default: break
             }
@@ -173,6 +173,11 @@ struct HomeView: View {
 
     #if DEBUG
     private func reset() {
+        UserDefaults.standard.removeObject(forKey: "morningGateEnabled")
+        for key in [Blocklist.storageKey, Blocklist.enabledKey, Blocklist.modeKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        WebBlocker.apply([])
         try? context.delete(model: UserProfile.self)
         try? context.delete(model: UserSettings.self)
         try? context.delete(model: ChallengeResult.self)
