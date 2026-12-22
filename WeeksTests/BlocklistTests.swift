@@ -25,6 +25,17 @@ final class BlocklistTests: XCTestCase {
         XCTAssertEqual(list.domains, ["x.com"])
     }
 
+    func testStatusOnlyClaimsABlockThatIsInForce() {
+        let off = Blocklist.status(enabled: false, authorized: true, mode: .always, gateEnabled: true)
+        let noAccess = Blocklist.status(enabled: true, authorized: false, mode: .always, gateEnabled: true)
+        let noGate = Blocklist.status(enabled: true, authorized: true, mode: .untilChallenge, gateEnabled: false)
+        for status in [off, noAccess, noGate] {
+            XCTAssertTrue(status.hasPrefix("Not blocked"), status)
+        }
+        XCTAssertEqual(Blocklist.status(enabled: true, authorized: true, mode: .always, gateEnabled: false),
+                       "Always blocked")
+    }
+
     func testStopsAtTheLimit() {
         var list = Blocklist()
         for i in 0..<Blocklist.limit { XCTAssertTrue(list.add("site\(i).com")) }
