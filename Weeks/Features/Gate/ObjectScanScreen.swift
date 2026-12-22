@@ -139,6 +139,13 @@ struct ObjectSetupView: View {
         } footer: {
             ButtonFooter {
                 PrimaryButton(button, action: act)
+                    .disabled(!finished && !failed && status != .running)
+                    .opacity(!finished && !failed && status != .running ? 0.4 : 1)
+                // A bad first shot would turn down every good one after it.
+                if message != nil && !failed && !finished {
+                    Button(action: restart) { Text("Start again").type(.caption, .white).padding(.vertical, 8) }
+                        .buttonStyle(PressStyle())
+                }
                 if !finished {
                     Button { dismiss() } label: { Text(cancelTitle).type(.caption, .white).padding(.vertical, 8) }
                         .buttonStyle(PressStyle())
@@ -180,14 +187,19 @@ struct ObjectSetupView: View {
         return "Take shot \(setup.references.count + 1) of \(ObjectMatch.shots)"
     }
 
+    private func restart() {
+        setup = ObjectSetup()
+        failed = false
+        message = nil
+        latest = nil
+    }
+
     private func act() {
         if finished {
             saved()
             dismiss()
         } else if failed {
-            setup = ObjectSetup()
-            failed = false
-            latest = nil
+            restart()
         } else if let print = latest {
             latest = nil
             if setup.needsRoomShot {
