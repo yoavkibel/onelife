@@ -38,7 +38,7 @@ struct ProfileDraft: Equatable {
         profile.lifespanYears = lifespanYears
         profile.plan = plan
         // Keep the chip order, and any entry this screen does not offer.
-        let offered = WantMoreChips.options
+        let offered = WantMore.options
         profile.wantMore = offered.filter(wantMore.contains) + wantMore.subtracting(offered).sorted()
     }
 }
