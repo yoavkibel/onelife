@@ -8,6 +8,7 @@ struct WeeksApp: App {
     init() {
         do {
             container = try Store.container()
+            Store.shared = container
         } catch {
             // Stop rather than delete or replace a store we cannot read.
             fatalError("Could not open the data store: \(error)")
@@ -17,7 +18,6 @@ struct WeeksApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .preferredColorScheme(.light)
         }
         .modelContainer(container)
     }

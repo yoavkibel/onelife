@@ -78,6 +78,7 @@ final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
+    var gravity = AVLayerVideoGravity.resizeAspect
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
@@ -87,7 +88,7 @@ struct CameraPreview: UIViewRepresentable {
         let view = PreviewView()
         let layer = view.layer as? AVCaptureVideoPreviewLayer
         layer?.session = session
-        layer?.videoGravity = .resizeAspect
+        layer?.videoGravity = gravity
         return view
     }
 

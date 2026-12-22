@@ -19,7 +19,20 @@ struct MathProblem: Equatable {
 }
 
 struct MathSprint: ChallengeSession {
-    enum Difficulty: CaseIterable { case easy, medium, hard }
+    enum Difficulty: CaseIterable {
+        case easy, medium, hard
+
+        /// Where Settings keeps the choice.
+        static let key = "mathDifficulty"
+
+        init(stored: String?) {
+            switch stored {
+            case "easy": self = .easy
+            case "hard": self = .hard
+            default: self = .medium
+            }
+        }
+    }
 
     let kind = ChallengeKind.mathSprint
     let difficulty: Difficulty

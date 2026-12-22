@@ -10,7 +10,7 @@ struct MorningStats {
     private var successes: [Date] { results.filter(\.success).map(\.date) }
 
     var streak: Int { Streak.current(successes: successes, now: now) }
-    var best: Int { successes.map { Streak.current(successes: successes, now: $0) }.max() ?? 0 }
+    var best: Int { Streak.best(successes: successes) }
 
     func won(_ date: Date) -> Bool {
         successes.contains { calendar.isDate($0, inSameDayAs: date) }
@@ -93,28 +93,22 @@ struct GateView: View {
     @Environment(\.modelContext) private var context
     @Query private var results: [ChallengeResult]
     @State private var started: Date?
-    @State private var override: ChallengeKind?
     #if DEBUG
     // Launch arg `-gateStep challenge|won`. Debug builds only.
     private let debugStep = UserDefaults.standard.string(forKey: "gateStep")
     #endif
 
     var body: some View {
-        Group {
+        // The stack is what lets the dark screens turn the status bar white.
+        NavigationStack {
             if celebrating {
                 MorningWonView(stats: MorningStats(results: results)) { celebrating = false }
             } else if started == nil {
                 AlarmScreen(wakeMinutes: wakeMinutes, week: profile.snapshot.currentWeekNumber,
                             challenge: challenge) { started = Date() }
             } else {
-                switch override ?? challenge {
-                case .pushups:
-                    PushupScreen(done: finish, switchToMath: { override = .mathSprint }, skip: skip)
-                case .brushTeeth:
-                    TimedScreen(task: .brushTeeth, done: finish, skip: skip)
-                case .mathSprint, .qrScan:
-                    MathScreen(wakeMinutes: wakeMinutes, done: finish, skip: skip)
-                }
+                ChallengeRunner(kind: challenge, wakeMinutes: wakeMinutes, done: finish, skip: skip,
+                                close: { started = nil })
             }
         }
         #if DEBUG
@@ -125,63 +119,21 @@ struct GateView: View {
         #endif
     }
 
-    private func finish() {
+    private func finish(_ kind: ChallengeKind) {
+        guard !celebrating else { return }
         celebrating = true
-        record(success: true)
+        record(kind, success: true)
     }
 
     /// There must always be a way out: injuries, no camera, a bad morning.
-    private func skip() { record(success: false) }
+    private func skip(_ kind: ChallengeKind) { record(kind, success: false) }
 
-    private func record(success: Bool) {
+    private func record(_ kind: ChallengeKind, success: Bool) {
         Haptics.settle()
-        context.insert(ChallengeResult(challenge: override ?? challenge, success: success,
+        context.insert(ChallengeResult(challenge: kind, success: success,
                                        durationSeconds: Date().timeIntervalSince(started ?? Date())))
         try? context.save() // On failure the result stays in the context, so the gate still opens.
     }
-}
-
-struct SkipButton: View {
-    var color = OL.sub
-    let skip: () -> Void
-    @State private var confirming = false
-
-    var body: some View {
-        Button { confirming = true } label: { Text("Skip today").type(.caption, color) }
-            .buttonStyle(PressStyle())
-            .padding(.vertical, 8)
-            .confirmationDialog("Skip today's challenge?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Skip", action: skip)
-            }
-    }
-}
-
-/// A full-bleed photo or camera, darkened, behind white text.
-private struct DarkScreen<Backdrop: View, Content: View, Footer: View>: View {
-    @ViewBuilder var backdrop: Backdrop
-    @ViewBuilder var content: Content
-    @ViewBuilder var footer: Footer
-
-    var body: some View {
-        VStack(spacing: 14) {
-            content
-            Spacer(minLength: 0)
-            footer
-        }
-        .padding(.top, 8)
-        .background {
-            Color.black
-                .overlay { backdrop }
-                .overlay { Color.black.opacity(0.35) }
-                .clipped()
-                .ignoresSafeArea()
-        }
-        .toolbar(.hidden, for: .navigationBar)
-    }
-}
-
-private func backdropPhoto(_ name: String) -> some View {
-    Image("Photos/\(name)").resizable().scaledToFill().accessibilityHidden(true)
 }
 
 struct AlarmScreen: View {
@@ -189,6 +141,18 @@ struct AlarmScreen: View {
     let week: Int
     let challenge: ChallengeKind
     let start: () -> Void
+
+    private var invitation: String {
+        switch challenge {
+        case .mathSprint: "Five sums"
+        case .pushups: "Pushups"
+        case .brushTeeth: "Brush your teeth"
+        case .qrScan: "Scan your code"
+        case .walk: "A short walk"
+        case .daylight: "Find some daylight"
+        case .sentence: "One sentence"
+        }
+    }
 
     var body: some View {
         DarkScreen {
@@ -198,7 +162,7 @@ struct AlarmScreen: View {
                 Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day())).type(.option, .white)
                 Text(String(format: "%d:%02d", wakeMinutes / 60, wakeMinutes % 60)).type(.hero, .white)
                 Text("Week \(week.grouped) · day \(weekday)").type(.body, .white)
-                Text("\(challenge == .mathSprint ? "Math" : challenge.title), then your apps open.")
+                Text("\(invitation), then your day starts.")
                     .type(.caption, .white)
             }
             .padding(.top, 50)
@@ -220,11 +184,7 @@ struct MathScreen: View {
     @State private var answer = ""
 
     private static var difficulty: MathSprint.Difficulty {
-        switch UserDefaults.standard.string(forKey: "mathDifficulty") {
-        case "easy": .easy
-        case "hard": .hard
-        default: .medium
-        }
+        MathSprint.Difficulty(stored: UserDefaults.standard.string(forKey: MathSprint.Difficulty.key))
     }
 
     var body: some View {
@@ -352,12 +312,9 @@ struct PushupScreen: View {
                 if counter.isComplete { done() }
             }
             status = await camera.start()
-            UIApplication.shared.isIdleTimerDisabled = status == .running
         }
-        .onDisappear {
-            camera.stop()
-            UIApplication.shared.isIdleTimerDisabled = false
-        }
+        .keepsAwake(status == .running)
+        .onDisappear { camera.stop() }
     }
 
     private var hint: String {
@@ -370,7 +327,7 @@ struct PushupScreen: View {
 }
 
 /// Brush teeth has no Figma screen, so it borrows the walk screen's ring.
-private struct TimedScreen: View {
+struct TimedScreen: View {
     @State var task: TimedTask
     let done: () -> Void
     let skip: () -> Void
@@ -383,7 +340,7 @@ private struct TimedScreen: View {
         Screen(photo: "BgMorning", spacing: 18) {
             Text("Good morning").type(.option).frame(maxWidth: .infinity)
             Text("Brush your teeth").type(.title)
-            Text("Two minutes and your apps open.").type(.body, OL.sub)
+            Text("Two minutes and your day starts.").type(.body, OL.sub)
             Ring(progress: Double(task.completed) / Double(task.goal), diameter: 260) {
                 Text(Duration.seconds(task.remaining).formatted(.time(pattern: .minuteSecond))).type(.hero)
             }
@@ -401,8 +358,7 @@ private struct TimedScreen: View {
             task.tick()
             if task.isComplete { done() }
         }
-        .onChange(of: running) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .keepsAwake(running)
     }
 }
 
@@ -415,7 +371,7 @@ struct MorningWonView: View {
             VStack(spacing: 10) {
                 IconCircle(icon: "check", diameter: 76, iconSize: 38, fill: OL.green, color: .white)
                 Text("You won the morning").type(.title)
-                Text([stats.lastDuration.map(MorningStats.duration), "your apps are open"]
+                Text([stats.lastDuration.map(MorningStats.duration), "you’re up"]
                     .compactMap { $0 }.joined(separator: " · "))
                     .type(.body, OL.sub)
             }
@@ -444,19 +400,22 @@ struct ChooseChallengeView: View {
     @Environment(\.modelContext) private var context
     @Query private var settings: [UserSettings]
     @State private var selection: ChallengeKind?
-    @State private var unavailable = false
+    @State private var hasCode = ScanCode.isRegistered()
+    @State private var registering = false
+    @State private var trying = false
 
-    /// Nil for the ones the app can't run yet.
-    private let options: [(String, String, ChallengeKind?)] = [
-        ("Mental math", "5 sums · about 1 min", .mathSprint),
-        ("Pushups", "15 reps, counted by camera", .pushups),
-        ("QR scan", "Scan the code in your bathroom", nil),
-        ("Walk", "100 steps to get moving", nil),
-        ("Daylight", "A photo of the sky", nil),
-        ("One sentence", "What is today for?", nil),
+    private let options: [(ChallengeKind, String)] = [
+        (.mathSprint, "5 sums · about 1 min"),
+        (.pushups, "15 reps, counted by camera"),
+        (.qrScan, "Scan the code in your bathroom"),
+        (.walk, "100 steps to get moving"),
+        (.daylight, "Show the camera some daylight"),
+        (.sentence, "What is today for?"),
+        (.brushTeeth, "Two minutes on the clock"),
     ]
 
     private var current: ChallengeKind { selection ?? settings.first?.challenge ?? .mathSprint }
+    private var needsCode: Bool { current == .qrScan && !hasCode }
 
     var body: some View {
         Screen(photo: "BgMorning", spacing: 10) {
@@ -470,14 +429,12 @@ struct ChooseChallengeView: View {
             }
             .overlay { Text("Morning challenge").type(.option) }
             Text("How will you wake up?").type(.title).minimumScaleFactor(0.8).lineLimit(1)
-            ForEach(options, id: \.0) { title, detail, kind in
+            ForEach(options, id: \.0) { kind, detail in
                 let selected = kind == current
-                Button {
-                    if let kind { selection = kind } else { unavailable = true }
-                } label: {
+                Button { selection = kind } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(title).type(.option, selected ? .white : OL.ink)
+                            Text(kind.title).type(.option, selected ? .white : OL.ink)
                             Text(detail).type(.caption, selected ? OL.line : OL.muted)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -490,9 +447,27 @@ struct ChooseChallengeView: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         } footer: {
-            ButtonFooter { PrimaryButton("Set for tomorrow", action: save) }
+            ButtonFooter {
+                PrimaryButton(needsCode ? "Register your code" : "Set for tomorrow") {
+                    if needsCode { registering = true } else { save() }
+                }
+                HStack(spacing: 24) {
+                    link("Try it now") { trying = true }
+                    if current == .qrScan && hasCode { link("Scan a new code") { registering = true } }
+                }
+            }
         }
-        .alert("Not available yet.", isPresented: $unavailable) {}
+        .fullScreenCover(isPresented: $registering) {
+            NavigationStack { RegisterCodeView { hasCode = true } }
+        }
+        .fullScreenCover(isPresented: $trying) {
+            TryChallengeView(kind: current, wakeMinutes: settings.first?.wakeMinutes ?? 7 * 60)
+        }
+    }
+
+    private func link(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).type(.caption, OL.sub).padding(.vertical, 8) }
+            .buttonStyle(PressStyle())
     }
 
     private func save() {
@@ -503,5 +478,34 @@ struct ChooseChallengeView: View {
         }
         try? context.save() // Autosave retries; the change is already in the context.
         router.back()
+    }
+}
+
+/// A challenge run for practice. Nothing is recorded.
+private struct TryChallengeView: View {
+    let kind: ChallengeKind
+    let wakeMinutes: Int
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var finished = false
+
+    var body: some View {
+        NavigationStack {
+            if finished {
+                Screen(photo: "BgMorning", alignment: .center) {
+                    IconCircle(icon: "check", diameter: 76, iconSize: 38, fill: OL.green, color: .white)
+                        .padding(.top, 60)
+                    Text("That’s it").type(.title)
+                    Text("This was a practice run, so nothing was recorded.").type(.body, OL.sub)
+                        .multilineTextAlignment(.center)
+                } footer: {
+                    ButtonFooter { PrimaryButton("Done") { dismiss() } }
+                }
+            } else {
+                ChallengeRunner(kind: kind, wakeMinutes: wakeMinutes, done: { _ in finished = true },
+                                skip: { _ in dismiss() }, close: { dismiss() })
+            }
+        }
+        .environment(\.isTrial, true)
     }
 }

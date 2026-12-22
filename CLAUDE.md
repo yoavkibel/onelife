@@ -39,7 +39,7 @@ Debug-only launch arguments:
 - `-seedProfile 1` skips onboarding with sample data.
 - `-tab today|life|pauses|settings`, `-segment whole|ahead|websites`, `-screen <name>` (names are in `AppShell`, e.g. `howSpent`, `alarm`, `logMoment`).
 - `-startStep 0...23` (onboarding), `-zoomPhase 0...4`.
-- `-challenge mathSprint|pushups|brushTeeth`, `-gateStep challenge|won`, `-pauseStep shield|breathe|own|choose|chose|limit`, `-morningGateEnabled 1`.
+- `-challenge mathSprint|pushups|brushTeeth`, `-gateStep challenge|won`, `-pauseStep shield|breathe|own|choose|chose|limit|switchBack`, `-morningGateEnabled 1`.
 
 Prefer a temporary simulator (`simctl create`, delete afterwards) over the user's booted one when seeding data.
 
@@ -54,12 +54,17 @@ Folders are Xcode synchronized groups: new files are picked up without editing `
 **Time model.** `TimePlan` (weekday and optional weekend hours, later life stages, retirement) feeds `TimeAllocation`, which splits the remaining weeks into the grid's colored segments. `LifeMath` defines the conventions: a week is 7 days counted from the birthday (not a calendar week), a grid row is 52 weeks and counts as one year of age, `weeksLeft` excludes the current week.
 
 **Storage.**
-- SwiftData models live in `Core/Persistence/Schema.swift` inside versioned enums, with app-wide typealiases in `Store.swift`. Never edit `SchemaV1`. A change to a model means a new schema version and a migration stage (`SchemaV2` stores already exist on dev devices).
+- SwiftData models live in `Core/Persistence/Schema.swift` inside versioned enums, with app-wide typealiases in `Store.swift`. Never edit `SchemaV1`. A change to a model means a new schema version and a migration stage (`SchemaV2` stores already exist on dev devices). `SchemaV3` adds moments, pauses, planned and reviewed weeks and chapters; unchanged models are still listed from V2.
+- Records about a life week are keyed with `LifeMath.weekKey` (its middle day), so a time zone change keeps them in place.
 - `TimePlan` is JSON in `UserProfile.planData`. New properties on `TimePlan`, `WeekPlan` or `LifeStage` must be optional: a default value does not make synthesized decoding tolerate a missing key, and a failed decode silently falls back to the single-day legacy columns.
 - Per-week notes are keyed by date (`yyyymmdd`), not week index, so editing the birthdate does not move them.
 - Wake time and challenge choice are in `UserSettings` (SwiftData). The gate on/off switch and the blocklist are in `UserDefaults`.
 
-**Morning gate.** `MorningGate.isLocked` is the single rule; anything that needs to know "is the challenge done" asks it. A challenge is a `ChallengeSession` in `Core/Challenges/` plus a view in `Features/Gate/`. A new kind needs a `ChallengeKind` case, an entry in `ChallengeKind.available`, and a branch in `GateView`. There must always be a way past the gate ("Skip today").
+**Morning gate.** `MorningGate.isLocked` is the single rule; anything that needs to know "is the challenge done" asks it. A challenge is logic in `Core/Challenges/` plus a screen in `Features/Gate/`. A new kind needs a `ChallengeKind` case, an entry in `ChallengeKind.available`, and a branch in the gate. There must always be a way past the gate ("Skip today"), and hardware challenges also fall back to math. Turning the gate on after the wake time calls `GateGrace` first, so it does not lock on the spot.
+
+**App pauses.** No app can really be blocked. A pause starts from a Shortcuts automation the user sets up, which runs `PauseBeforeAppIntent`; it sets `PauseRequest` and `AppShell` opens the flow. Rules are in `Core/Pauses/`, screens in `Features/Pauses/`.
+
+**Notifications.** `Reminders.refresh` rebuilds every local notification from what is stored. Call it after changing the wake time, the gate, planned weeks or reminder switches. It never asks for permission.
 
 **Website blocking.** Uses Screen Time (`ManagedSettings`). The Family Controls entitlement is deliberately not in the project, since it could stop a device build from signing. Without it authorization fails and nothing is blocked. There is no background extension, so "Until challenge" only engages once the app is opened.
 
@@ -67,7 +72,7 @@ Folders are Xcode synchronized groups: new files are picked up without editing `
 
 Tokens and components are in `DesignSystem/Onelife/` (`OL` colors, `TextStyle`, `Screen`, `PrimaryButton`, `Icon`). The app is light only. Type uses the fixed sizes from Figma. Icons and photos are asset exports from Figma. Copy is short and calm.
 
-Some screens show sample content because nothing stores or measures it yet: time taken back, pauses, moments, weekly recap, chapters, app limits. App pauses need the Family Controls entitlement and extensions. Sign-in, payments and scheduled notifications do not exist.
+Screens show only what was recorded, with an empty state otherwise; sample content exists only in `Core/Debug/SampleData.swift`. "Time taken back" is an estimate, and the copy should not claim more than the app does. Sign-in, backup, payments and widgets do not exist.
 
 ## Agents
 

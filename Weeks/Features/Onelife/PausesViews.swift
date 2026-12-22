@@ -1,25 +1,29 @@
 import SwiftUI
 import SwiftData
 
-// Website blocking and the morning gate switch are real. App limits, wind down and the pause
-// flow are placeholders: limiting apps needs the Family Controls entitlement and an extension.
+// Website blocking and the morning gate switch are real. Apps can't be limited without Family
+// Controls, so a pause starts from a Shortcuts automation that runs `PauseBeforeAppIntent`.
 
 struct PausesView: View {
     private enum Tab { case apps, websites }
 
     @Environment(Router.self) private var router
+    @Environment(\.modelContext) private var context
     #if DEBUG
     // Launch arg `-segment websites`. Debug builds only.
     @State private var tab: Tab = UserDefaults.standard.string(forKey: "segment") == "websites" ? .websites : .apps
     #else
     @State private var tab = Tab.apps
     #endif
-    @State private var instagram = true
-    @State private var tiktok = true
-    @State private var youtube = false
-    @State private var windDown = true
+    @State private var sheet: PauseSheet?
     @AppStorage("morningGateEnabled") private var gateEnabled = false
+    @AppStorage(WindDown.enabledKey) private var windDown = true
+    @AppStorage(WindDown.startKey) private var windDownStart = WindDown.defaultStart
+    @AppStorage(WindDown.endKey) private var windDownEnd = WindDown.defaultEnd
+    @AppStorage(PauseRequest.stampKey) private var requestStamp = 0.0
     @Query private var settings: [UserSettings]
+    @Query(sort: \PauseRule.createdAt) private var rules: [PauseRule]
+    @Query private var events: [PauseEvent]
 
     var body: some View {
         Screen(photo: "BgPauses", spacing: 8) {
@@ -33,39 +37,79 @@ struct PausesView: View {
         } footer: {
             TabBar()
         }
+        // A pause asked for from Shortcuts must not end up behind a sheet.
+        .onChange(of: requestStamp) { sheet = nil }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .chooseApps: ChooseAppsSheet()
+            case .windDown: WindDownSheet()
+            case .setup:
+                PauseSetupSheet(tryApp: rules.first(where: \.isEnabled)?.name) { router.push(.pauseFlow($0)) }
+            }
+        }
     }
 
     @ViewBuilder
     private var apps: some View {
-        app("I", "Instagram", "Pause first · 45 min a day", $instagram)
-        app("T", "TikTok", "Pause first · 30 min a day", $tiktok)
-        app("Y", "YouTube", "Pause first · no limit", $youtube)
-        Text("+  Choose apps").type(.option)
-            .frame(maxWidth: .infinity)
-            .padding(14)
-            .softCard()
+        if rules.isEmpty {
+            Text("No apps yet. Choose the ones that pull you in.").type(.body, OL.muted)
+                .padding(.vertical, 6)
+        }
+        ForEach(rules) { rule in
+            PauseRow(title: rule.name, detail: detail(rule),
+                     isOn: Binding(get: { rule.isEnabled }, set: { rule.isEnabled = $0; try? context.save() })) {
+                LetterTile(letter: String(rule.name.prefix(1)).uppercased())
+            } open: {
+                router.push(.editLimit(rule.name))
+            }
+        }
+        Button { sheet = .chooseApps } label: {
+            Text("+  Choose apps").type(.option)
+                .frame(maxWidth: .infinity)
+                .padding(14)
+                .softCard()
+        }
+        .buttonStyle(PressStyle())
+        PauseRow(title: "How to set this up", detail: "Pauses start from a Shortcuts automation", grey: true,
+                 open: { sheet = .setup }) {
+            IconCircle(icon: "spark")
+        } trailing: {
+            Icon("right", 16, OL.muted)
+        }
         Text("Protected times").type(.h2).padding(.top, 10)
-        PauseRow(title: "Morning gate", detail: "Challenge first · \(wakeText)", grey: true, isOn: $gateEnabled) {
+        PauseRow(title: "Morning gate", detail: "Challenge first · \(WindDown.clock(settings.first?.wakeMinutes ?? 7 * 60))",
+                 grey: true, isOn: gate) {
             IconCircle(icon: "sun")
         } open: {
             router.push(.chooseChallenge)
         }
-        PauseRow(title: "Wind down", detail: "Quiet from 22:30 to 7:00", grey: true, isOn: $windDown) {
+        PauseRow(title: "Wind down",
+                 detail: "Quiet from \(WindDown.clock(windDownStart)) to \(WindDown.clock(windDownEnd))",
+                 grey: true, isOn: $windDown) {
             IconCircle(icon: "moon")
-        }
-    }
-
-    private var wakeText: String {
-        let minutes = settings.first?.wakeMinutes ?? 7 * 60
-        return String(format: "%d:%02d", minutes / 60, minutes % 60)
-    }
-
-    private func app(_ letter: String, _ name: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
-        PauseRow(title: name, detail: detail, isOn: isOn) {
-            LetterTile(letter: letter)
         } open: {
-            router.push(.editLimit)
+            sheet = .windDown
         }
+    }
+
+    /// The skip is recorded before the switch flips: once it has, a locked gate replaces this screen.
+    private var gate: Binding<Bool> {
+        Binding(get: { gateEnabled }, set: { on in
+            if on {
+                GateGrace.skipTodayIfLocked(context: context, wakeMinutes: settings.first?.wakeMinutes ?? 7 * 60,
+                                            challenge: settings.first?.challenge ?? .mathSprint)
+                try? context.save() // Autosave retries; the change is already in the context.
+            }
+            gateEnabled = on
+            Reminders.refresh(context: context)
+        })
+    }
+
+    private func detail(_ rule: PauseRule) -> String {
+        guard rule.isEnabled else { return "Not paused · switched off" }
+        // Nothing is paused until a Shortcuts automation has sent this app here at least once.
+        guard events.contains(where: { $0.appName == rule.name }) else { return "Set up in Shortcuts to pause" }
+        return "Pause first · " + (rule.dailyLimitMinutes == 0 ? "no limit" : "\(rule.dailyLimitMinutes) min a day")
     }
 }
 
@@ -147,9 +191,14 @@ private struct WebsitesList: View {
             Text("Blocked websites").type(.h2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
+            if list.domains.isEmpty {
+                Text("No sites yet.").type(.caption, OL.sub)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             ForEach(list.domains, id: \.self) { domain in
                 PauseRow(title: domain, detail: Blocklist.status(enabled: enabled, authorized: authorized,
-                                                                  mode: mode, gateEnabled: gateEnabled)) {
+                                                                  mode: mode, gateEnabled: gateEnabled),
+                         open: { router.push(.blockedPage(domain)) }) {
                     LetterTile(letter: String(domain.prefix(1)).uppercased())
                 } trailing: {
                     Button { edit { $0.remove(domain) } } label: {
@@ -211,6 +260,8 @@ struct AddWebsiteView: View {
     @AppStorage(Blocklist.modeKey) private var mode = Blocklist.Mode.untilChallenge
     @State private var input = ""
     @State private var invalid = false
+    /// Not written until the site is added: the mode applies to every site.
+    @State private var picked: Blocklist.Mode?
 
     var body: some View {
         Screen(photo: "BgPauses") {
@@ -252,16 +303,16 @@ struct AddWebsiteView: View {
                 }
             }
             Text("When should it be blocked?").type(.option)
-            choice("Always", "Until you switch it off", .always)
-            choice("Only in protected times", "Until the morning challenge is done", .untilChallenge)
+            choice("Always", "Applies to every site on your list", .always)
+            choice("Until your morning challenge", "Applies to every site on your list", .untilChallenge)
         } footer: {
             ButtonFooter { PrimaryButton("Block this site", action: add) }
         }
     }
 
     private func choice(_ title: String, _ detail: String, _ value: Blocklist.Mode) -> some View {
-        let selected = mode == value
-        return Button { mode = value } label: {
+        let selected = (picked ?? mode) == value
+        return Button { picked = value } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).type(.option, selected ? .white : OL.ink)
                 Text(detail).type(.caption, selected ? OL.line : OL.muted)
@@ -279,6 +330,7 @@ struct AddWebsiteView: View {
         invalid = !list.add(input)
         guard !invalid else { return }
         stored = list.stored
+        if let picked { mode = picked }
         // "Block this site" means on, so ask for access now. The list shows if it isn't blocked.
         Task {
             try? await WebBlocker.requestAccess()
@@ -291,20 +343,33 @@ struct AddWebsiteView: View {
 }
 
 struct EditLimitView: View {
+    /// The app being edited. Empty takes it from the route.
+    var name = ""
+
     @Environment(Router.self) private var router
-    @State private var minutes = 45.0
+    @Environment(\.modelContext) private var context
+    @Query private var rules: [PauseRule]
+    @State private var loaded = ""
+    @State private var minutes = 0.0
     @State private var delay = 6
     @State private var askToOwnIt = true
 
+    private var app: String {
+        if !name.isEmpty { return name }
+        if !loaded.isEmpty { return loaded }
+        if case .editLimit(let routed) = router.path.last { return routed }
+        return ""
+    }
+
     var body: some View {
         Screen(photo: "BgPauses", spacing: 16) {
-            TitleBar(title: "Instagram") { router.back() }
+            TitleBar(title: app) { router.back() }
             Text("How much is enough?").type(.title).minimumScaleFactor(0.8).lineLimit(1)
             VStack(spacing: 18) {
-                Text("\(Int(minutes))m").type(.hero)
-                Text("a day").type(.caption, OL.muted)
+                Text(minutes == 0 ? "Off" : "\(Int(minutes))m").type(.hero)
+                Text(minutes == 0 ? "no daily limit" : "a day").type(.caption, OL.muted)
                 OLSlider(value: $minutes, range: 0...120, step: 5, knob: 28, label: "Minutes a day")
-                    .frame(width: 300)
+                    .frame(maxWidth: 300)
             }
             .padding(22)
             .frame(maxWidth: .infinity)
@@ -313,10 +378,44 @@ struct EditLimitView: View {
             Segments(options: [(3, "3 sec"), (6, "6 sec"), (10, "10 sec")], selection: $delay, height: 37)
             Text("When the time is used up").type(.option)
             option("Ask me to own it", "Write one line, then 5 more minutes", selected: askToOwnIt) { askToOwnIt = true }
-            option("Close it for today", "Opens again tomorrow", selected: !askToOwnIt) { askToOwnIt = false }
+            option("Close it for today", "The pause won’t offer it until tomorrow", selected: !askToOwnIt) { askToOwnIt = false }
+            Button(action: remove) {
+                Text("Remove from list").type(.caption, OL.coral)
+                    .frame(maxWidth: .infinity)
+                    .padding(8)
+            }
+            .buttonStyle(PressStyle())
         } footer: {
-            ButtonFooter { PrimaryButton("Save limit") { router.back() } }
+            ButtonFooter { PrimaryButton("Save limit", action: save) }
         }
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        guard loaded.isEmpty, let rule = PauseApps.rule(named: app, in: rules) else { return }
+        loaded = rule.name
+        minutes = Double(rule.dailyLimitMinutes)
+        delay = rule.delaySeconds
+        askToOwnIt = rule.askToOwnIt
+    }
+
+    private func save() {
+        if let rule = PauseApps.rule(named: app, in: rules) {
+            rule.dailyLimitMinutes = Int(minutes)
+            rule.delaySeconds = delay
+            rule.askToOwnIt = askToOwnIt
+            try? context.save()
+        }
+        router.back()
+    }
+
+    private func remove() {
+        if let rule = PauseApps.rule(named: app, in: rules) {
+            PauseAllowances().revoke(rule.name)
+            context.delete(rule)
+            try? context.save()
+        }
+        router.back()
     }
 
     private func option(_ title: String, _ detail: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -337,13 +436,41 @@ struct EditLimitView: View {
     }
 }
 
+/// What a listed site's row leads to. Safari shows Screen Time's own page, not this one.
 struct BlockedPageView: View {
     let profile: UserProfile
+    /// Empty takes it from the route.
+    var domain = ""
+
     @Environment(Router.self) private var router
+    @AppStorage(Blocklist.enabledKey) private var enabled = false
+    @AppStorage(Blocklist.modeKey) private var mode = Blocklist.Mode.untilChallenge
+    @AppStorage("morningGateEnabled") private var gateEnabled = false
+    @State private var routed = ""
+
+    private var site: String {
+        if !domain.isEmpty { return domain }
+        if !routed.isEmpty { return routed }
+        if case .blockedPage(let name) = router.path.last { return name }
+        return "This site"
+    }
+
+    /// Never says blocked when it isn't. The gate is open while this screen is on show.
+    private var message: String {
+        let status = Blocklist.status(enabled: enabled, authorized: WebBlocker.isAuthorized,
+                                      mode: mode, gateEnabled: gateEnabled)
+        if status.hasPrefix("Not blocked") {
+            return "\(site) is on your list, but it isn’t blocked right now."
+        }
+        if mode == .untilChallenge {
+            return "\(site) is blocked each morning until your challenge is done."
+        }
+        return "You blocked \(site) so week \(profile.snapshot.currentWeekNumber.grouped) could be yours."
+    }
 
     var body: some View {
         Screen {
-            Text("instagram.com").type(.caption, OL.muted)
+            Text(site).type(.caption, OL.muted)
                 .frame(maxWidth: .infinity)
                 .padding(12)
                 .softCard(radius: 14)
@@ -363,7 +490,7 @@ struct BlockedPageView: View {
                 .frame(width: 84, height: 84)
                 .background(OL.ink, in: Circle())
                 Text("Not this week").type(.title)
-                Text("You blocked instagram.com so week \(profile.snapshot.currentWeekNumber.grouped) could be yours.")
+                Text(message)
                     .type(.body, OL.muted)
                     .multilineTextAlignment(.center)
             }
@@ -372,222 +499,7 @@ struct BlockedPageView: View {
         } footer: {
             ButtonFooter { PrimaryButton("Take me back") { router.back() } }
         }
-    }
-}
-
-/// Shield, breathe, own it, choose, then either "you chose life" or a limit.
-struct PauseFlowView: View {
-    enum Step: String { case shield, breathe, own, choose, chose, limit }
-
-    @Environment(Router.self) private var router
-    #if DEBUG
-    // Launch arg `-pauseStep shield|breathe|own|choose|chose|limit`. Debug builds only.
-    @State private var step = UserDefaults.standard.string(forKey: "pauseStep").flatMap(Step.init) ?? .shield
-    #else
-    @State private var step = Step.shield
-    #endif
-    @State private var seconds = 7
-    @State private var reason = 2
-    @State private var choice = 0
-    @State private var minutes = 5.0
-
-    var body: some View {
-        Group {
-            switch step {
-            case .shield: shield
-            case .breathe: breathe
-            case .own: own
-            case .choose: choose
-            case .chose: chose
-            case .limit: limit
-            }
-        }
-        .animation(.easeInOut, value: step)
-    }
-
-    private var shield: some View {
-        Screen(spacing: 12, alignment: .center, scrolls: false) {
-            Spacer()
-            IconCircle(icon: "pause", diameter: 88, iconSize: 44, fill: OL.ink, color: .white)
-            Color.clear.frame(height: 8)
-            Text("Instagram is paused").type(.title)
-            Text("You asked Onelife to step in. Take a moment before you open it.")
-                .type(.body, OL.muted).multilineTextAlignment(.center)
-            Spacer()
-        } footer: {
-            ButtonFooter {
-                PrimaryButton("Take a moment") { step = .breathe }
-                Button { router.back() } label: {
-                    Text("Not now, close it").type(.option)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 59)
-                        .overlay(Capsule().strokeBorder(OL.ink, lineWidth: 1.5))
-                }
-                .buttonStyle(PressStyle())
-            }
-        }
-    }
-
-    private var breathe: some View {
-        Screen(photo: "BgPauses", spacing: 12, alignment: .center, scrolls: false) {
-            Color.clear.frame(height: 24)
-            Text("Breathe first").type(.title)
-            Text("The app can wait ten seconds.").type(.body, OL.sub)
-            Color.clear.frame(height: 56)
-            BreathingRings(progress: Double(10 - seconds) / 10) { Text("\(seconds)").type(.hero) }
-        } footer: {
-            Button { router.back() } label: { Text("Close Instagram").type(.caption, OL.sub) }
-                .buttonStyle(PressStyle())
-                .padding(.vertical, 8)
-        }
-        .task {
-            while seconds > 0 {
-                try? await Task.sleep(for: .seconds(1))
-                if Task.isCancelled { return }
-                seconds -= 1
-            }
-            step = .own
-        }
-    }
-
-    private var own: some View {
-        Screen(photo: "BgPauses", spacing: 12) {
-            Text("Be honest. What is this for?").type(.title)
-            Text("You have opened Instagram 4 times today.").type(.body, OL.sub)
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("4th").type(.title)
-                    Text("pause today").type(.caption, OL.muted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(alignment: .bottom, spacing: 7) {
-                    ForEach(Array([14, 22, 18, 30, 26, 38, 48].enumerated()), id: \.offset) { index, height in
-                        RoundedRectangle(cornerRadius: 4).fill(index == 6 ? OL.coral : OL.line)
-                            .frame(width: 11, height: CGFloat(height))
-                    }
-                }
-                .accessibilityHidden(true)
-            }
-            .padding(16)
-            .card(border: true, shadow: 0.05)
-            ForEach(Array([("msg", "Reply to someone"), ("book", "Look something up"),
-                           ("clock", "I’m bored"), ("x", "Honestly, no reason")].enumerated()), id: \.offset) { index, item in
-                let selected = reason == index
-                Button { reason = index } label: {
-                    HStack(spacing: 14) {
-                        IconCircle(icon: item.0)
-                        Text(item.1).type(.option, selected ? .white : OL.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .softCard(fill: selected ? OL.ink : OL.card)
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        } footer: {
-            ButtonFooter { PrimaryButton("Continue") { step = .choose } }
-        }
-    }
-
-    private var choose: some View {
-        Screen(photo: "BgPauses", spacing: 12) {
-            Text("Bored is a good moment").type(.title).minimumScaleFactor(0.8).lineLimit(1)
-            Text("Spend it on something you said you wanted.").type(.body, OL.sub)
-            Color.clear.frame(height: 4)
-            ForEach(Array([("msg", "Text Maya", "Friendships · 2 min"),
-                           ("move", "Walk around the block", "Movement · 5 min"),
-                           ("book", "Read one page", "Reading · 3 min")].enumerated()), id: \.offset) { index, item in
-                let selected = choice == index
-                Button { choice = index } label: {
-                    HStack(spacing: 14) {
-                        IconCircle(icon: item.0, diameter: 44, iconSize: 22)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.1).type(.option)
-                            Text(item.2).type(.caption, OL.muted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(16)
-                    .softCard(radius: 20, fill: selected ? OL.greenTint : OL.card)
-                    .overlay {
-                        if selected { RoundedRectangle(cornerRadius: 20).strokeBorder(OL.green, lineWidth: 2) }
-                    }
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        } footer: {
-            ButtonFooter {
-                PrimaryButton("Do this instead") { step = .chose }
-                Button { step = .limit } label: { Text("I still want to open Instagram").type(.caption, OL.sub) }
-                    .buttonStyle(PressStyle())
-            }
-        }
-    }
-
-    private var chose: some View {
-        Screen(photo: "BgPauses", spacing: 12, alignment: .center, scrolls: false) {
-            Spacer()
-            Ring(progress: 0.82, diameter: 200) { Icon("check", 68) }
-            Color.clear.frame(height: 16)
-            Text("You chose your life").type(.title)
-            Text("That was yours. Not the feed’s.").type(.body, OL.sub)
-            Color.clear.frame(height: 8)
-            HStack(spacing: 12) {
-                stat("+12m", "taken back")
-                stat("5", "good choices today")
-            }
-            Spacer()
-        } footer: {
-            ButtonFooter { PrimaryButton("Done") { router.back() } }
-        }
-    }
-
-    private var limit: some View {
-        Screen(photo: "BgPauses", spacing: 12) {
-            Text("Your call. Set the limit.").type(.title).minimumScaleFactor(0.8).lineLimit(1)
-            Text("Onelife steps in again when time is up.").type(.body, OL.sub)
-            VStack(spacing: 12) {
-                Color.clear.frame(height: 40)
-                Text("\(Int(minutes)) min").type(.hero)
-                Text("on Instagram").type(.body, OL.sub)
-                Color.clear.frame(height: 16)
-                VStack(spacing: 10) {
-                    OLSlider(value: $minutes, range: 1...20, trackHeight: 8, knob: 28, knobBorder: OL.ink,
-                             label: "Minutes")
-                    HStack {
-                        Text("1 min").type(.caption, OL.muted)
-                        Spacer()
-                        Text("10 min").type(.caption, OL.muted)
-                        Spacer()
-                        Text("20 min").type(.caption, OL.muted)
-                    }
-                }
-                .padding(16)
-                .softCard(radius: 20)
-                Color.clear.frame(height: 16)
-                Text("Spend these minutes on purpose.").type(.caption, OL.sub)
-            }
-            .frame(maxWidth: .infinity)
-        } footer: {
-            ButtonFooter {
-                PrimaryButton("Open for \(Int(minutes)) minutes") { router.back() }
-                Button { router.back() } label: { Text("Never mind, close it").type(.caption, OL.sub) }
-                    .buttonStyle(PressStyle())
-            }
-        }
-    }
-
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).type(.title, OL.green)
-            Text(label).type(.caption, OL.muted)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .card(border: true, shadow: 0.05)
+        .onAppear { routed = site }
     }
 }
 
