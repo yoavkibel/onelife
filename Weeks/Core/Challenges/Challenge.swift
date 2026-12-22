@@ -1,15 +1,19 @@
 import Foundation
 
 enum ChallengeKind: String, CaseIterable, Identifiable, Codable {
-    case mathSprint, pushups, qrScan
+    case mathSprint, pushups, brushTeeth, qrScan
     var id: String { rawValue }
     var title: String {
         switch self {
         case .mathSprint: return "Mental math"
         case .pushups: return "Pushups"
+        case .brushTeeth: return "Brush teeth"
         case .qrScan: return "QR scan"
         }
     }
+
+    /// The ones that have a screen.
+    static let available: [ChallengeKind] = [.mathSprint, .pushups, .brushTeeth]
 }
 
 /// The state of one morning challenge. Each kind provides its own way of making progress.
