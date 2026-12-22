@@ -6,12 +6,12 @@ enum ChallengeAccess {
     /// False if access is off, which leaves only the math fallback.
     static func request(for kind: ChallengeKind) async -> Bool {
         switch kind {
-        case .pushups, .objectScan, .daylight:
+        case .pushups, .objectScan, .daylight, .brushTeeth:
             guard AVCaptureDevice.default(for: .video) != nil else { return true }
             return await AVCaptureDevice.requestAccess(for: .video)
         case .walk:
             return await requestMotion()
-        case .mathSprint, .brushTeeth, .sentence:
+        case .mathSprint, .sentence:
             return true
         }
     }

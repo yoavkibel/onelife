@@ -26,7 +26,7 @@ struct ChallengeRunner: View {
         case .pushups:
             PushupScreen(done: finish, switchToMath: switchToMath, skip: giveUp)
         case .brushTeeth:
-            TimedScreen(task: .brushTeeth, done: finish, skip: giveUp)
+            BrushScreen(done: finish, switchToMath: switchToMath, skip: giveUp)
         case .objectScan:
             ObjectScanScreen(done: finish, switchToMath: switchToMath, skip: giveUp)
         case .walk:

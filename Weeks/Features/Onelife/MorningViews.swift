@@ -304,9 +304,9 @@ struct PushupScreen: View {
             ButtonFooter { PrimaryButton("Can’t today? Switch to math", action: switchToMath) }
         }
         .task {
-            camera.onReading = { angle in
+            camera.onJoints = { joints in
                 let before = counter.completed
-                counter.update(elbowAngle: angle)
+                counter.update(elbowAngle: PushupCounter.elbowAngle(in: joints))
                 guard counter.completed > before else { return }
                 Haptics.soft()
                 if counter.isComplete { done() }
@@ -323,42 +323,6 @@ struct PushupScreen: View {
         case .denied: "Allow camera access in Settings"
         case .unavailable: "No camera available"
         }
-    }
-}
-
-/// Brush teeth has no Figma screen, so it borrows the walk screen's ring.
-struct TimedScreen: View {
-    @State var task: TimedTask
-    let done: () -> Void
-    let skip: () -> Void
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var running = false
-
-    private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        Screen(photo: "BgMorning", spacing: 18) {
-            Text("Good morning").type(.option).frame(maxWidth: .infinity)
-            Text("Brush your teeth").type(.title)
-            Text("Two minutes and your day starts.").type(.body, OL.sub)
-            Ring(progress: Double(task.completed) / Double(task.goal), diameter: 260) {
-                Text(Duration.seconds(task.remaining).formatted(.time(pattern: .minuteSecond))).type(.hero)
-            }
-            .padding(.top, 30)
-            .frame(maxWidth: .infinity)
-        } footer: {
-            ButtonFooter {
-                PrimaryButton(running ? "Keep going" : "Start") { running = true }
-                SkipButton(skip: skip)
-            }
-        }
-        .onReceive(clock) { _ in
-            // The clock only runs while the app is on screen.
-            guard running, scenePhase == .active, !task.isComplete else { return }
-            task.tick()
-            if task.isComplete { done() }
-        }
-        .keepsAwake(running)
     }
 }
 
@@ -405,6 +369,7 @@ struct ChooseChallengeView: View {
     @State private var trying = false
     @State private var saving = false
     @State private var accessOff = false
+    @AppStorage(BrushDetector.electricKey) private var electric = false
 
     private let options: [(ChallengeKind, String)] = [
         (.mathSprint, "5 sums · about 1 min"),
@@ -413,7 +378,7 @@ struct ChooseChallengeView: View {
         (.walk, "100 steps to get moving"),
         (.daylight, "Show the camera some daylight"),
         (.sentence, "What is today for?"),
-        (.brushTeeth, "Two minutes on the clock"),
+        (.brushTeeth, "Two minutes, checked by camera"),
     ]
 
     private var current: ChallengeKind { selection ?? settings.first?.challenge ?? .mathSprint }
@@ -454,6 +419,7 @@ struct ChooseChallengeView: View {
                 .buttonStyle(PressStyle())
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
+            if current == .brushTeeth { BrushPicker(electric: $electric) }
         } footer: {
             ButtonFooter {
                 PrimaryButton(needsObject ? "Set up your object" : saveTitle) {

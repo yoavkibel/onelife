@@ -1021,6 +1021,7 @@ private struct ChallengeStep: View {
     @State private var settingUp = false
     @State private var continuing = false
     @State private var accessOff = false
+    @AppStorage(BrushDetector.electricKey) private var electric = false
 
     var body: some View {
         Page(vm: vm, spacing: 10) {
@@ -1032,6 +1033,7 @@ private struct ChallengeStep: View {
                     vm.challenge = kind
                 }
             }
+            if vm.challenge == .brushTeeth { BrushPicker(electric: $electric) }
         } footer: {
             ContinueFooter {
                 if vm.challenge == .objectScan && RegisteredObject.load() == nil { settingUp = true }
@@ -1063,7 +1065,7 @@ private struct ChallengeStep: View {
         case .mathSprint: ("math", "Mental math", "A quick sprint to wake your head")
         case .pushups: ("weight", "Pushups", "Get your body going")
         case .objectScan: ("qr", "Scan an object", "Find something away from your bed")
-        case .brushTeeth: (nil, "Brush teeth", "A short task to get your day started")
+        case .brushTeeth: (nil, "Brush teeth", "Two minutes in front of the camera")
         case .walk: ("walk", "Walk", "A few steps to get moving")
         case .daylight: ("sun", "Daylight", "Show the camera some daylight")
         case .sentence: ("book", "One sentence", "What is today for?")

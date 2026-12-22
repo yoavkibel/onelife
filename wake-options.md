@@ -4,7 +4,7 @@ The seven ways to get through the morning gate (`ChallengeKind`). All seven have
 
 **Object scan** has replaced the QR scan and is built. You pick any object at setup and point the camera at it in the morning. It has not been tried on a real iPhone yet.
 
-**Brush teeth** with body pose detection is designed here but **not built**. Today it is only a timer.
+**Brush teeth** now checks for brushing with body pose detection instead of only running a timer. It is built and has not been tried on a real iPhone either.
 
 Anything proposed is marked **Proposed**.
 
@@ -18,7 +18,7 @@ Anything proposed is marked **Proposed**.
 | 4 | Daylight | 3 unbroken seconds of bright view | Camera | Choosing a brightness threshold that holds up in real rooms | Built |
 | 5 | Pushups | 15 reps | Camera | Body pose detection and rejecting false reps | Built |
 | 6 | Object scan | The registered object in view | Camera | Setup flow and a match threshold that works in morning light | Built, needs tuning on a phone |
-| 7 | Brush teeth | 120 seconds of brushing | Camera | Telling brushing apart from a hand near the face | **To build** (timer exists) |
+| 7 | Brush teeth | 120 seconds of brushing | Camera | Telling brushing apart from a hand near the face | Built, needs tuning on a phone |
 
 The ranking weighs new frameworks, permissions, failure states and how much testing needs a real phone. The last two are hardest because no Apple API answers "is this person brushing" or "is this my faucet". Both rest on thresholds that have to be tuned by hand.
 
@@ -68,7 +68,7 @@ skip(kind):                                        // after a confirmation dialo
 Rules every option follows:
 
 - **A way out.** Every screen has "Skip today".
-- **Math fallback.** Pushups, Object scan, Brush teeth (once built), Walk, Daylight and Sentence offer "Switch to math". The result is recorded as math.
+- **Math fallback.** Pushups, Object scan, Brush teeth, Walk, Daylight and Sentence offer "Switch to math". The result is recorded as math.
 - **Trial mode.** "Try it now" runs the same screen with `isTrial = true`. Nothing is recorded.
 - **Turning the gate on late.** If the wake time has passed, `GateGrace` records a skip for today first, so the app does not lock on the spot.
 - **Streak.** Only successes count. One missed day in a row does not break it.
@@ -238,7 +238,7 @@ Limits: the print covers what is around the object too, so a moved object or ver
 
 ### 7. Brush teeth with body pose
 
-**Not built.** Changes: `BrushDetector.swift` (logic) replaces the timer's role, `PoseCamera` reports joints as well as the elbow angle, and `TimedScreen` becomes a camera screen.
+Files: `BrushDetector.swift` (logic), `BrushScreen.swift`, `PoseCamera.swift`, which now reports joints for both this and pushups.
 
 The phone stands by the sink, front camera facing you, head and shoulders in view. Body pose has no mouth point, so the mouth is estimated just below the nose.
 
@@ -248,11 +248,12 @@ for each front camera frame (about 10 a second is enough):
     scale = distance(leftShoulder, rightShoulder)       // makes distance from the phone not matter
     mouth = nose moved toward the shoulder midpoint by 0.15 * scale
     wrist = the wrist closest to mouth                   // either hand
-    reading = (wrist - nose) / scale, and distance(wrist, mouth) / scale
+    reading = which hand, (wrist - nose) / scale, and distance(wrist, mouth) / scale
 
 detector.update(reading, time):
     if reading is nil or mouthDistance > NEAR (start at 0.6):
         window.clear(); brushing = false; return          // keep the seconds already earned
+    if the hand changed: window.clear()                  // a jump, not a stroke
     window.add(reading position, time); drop entries older than 1.5 s
     moving = spread of wrist positions in window >= MIN_MOVE (start at 0.03)
     brushing = moving OR electricToothbrush
@@ -262,9 +263,9 @@ detector.update(reading, time):
 
 - **Measuring from the nose** means that walking or swaying does not count as brushing.
 - **Pauses** to spit or rinse stop the clock but never reset it.
-- **Electric toothbrushes** barely move the wrist, so setup asks which kind you use.
-- **Screen:** camera preview, the existing ring showing seconds earned, "Keep brushing" or "Bring the brush to your mouth", "Switch to math" and "Skip today".
-- **Tuning.** The 0.15, `NEAR` and `MIN_MOVE` values are starting guesses. Record real readings before fixing them.
+- **Electric toothbrushes** barely move the wrist, so choosing Brush teeth asks which kind you use (`electricToothbrush` in `UserDefaults`).
+- **Screen:** camera preview, the existing ring showing seconds earned, "Keep brushing" or "Keep the brush moving", "Switch to math" and "Skip today".
+- **Tuning.** The 0.15, `NEAR` and `MIN_MOVE` values are starting guesses. Debug builds show the live readings on the brushing screen.
 
 It can still be fooled: a hand shaking by your mouth passes. It checks the motion, not the toothbrush. `VNDetectFaceLandmarksRequest` would locate the mouth more precisely if the estimate proves too rough.
 
@@ -287,7 +288,7 @@ In winter the sun may not be up at the wake time, and "Switch to math" is then t
 
 ## Testing
 
-The challenge logic has unit tests in `WeeksTests/`. Brush teeth needs its own: a still hand, a moving hand, a hand away from the face, pauses and a long stall. The simulator has no camera or step counter, so the Object scan, Brush teeth, Daylight, Pushups and Walk screens need a real iPhone.
+The challenge logic has unit tests in `WeeksTests/`. The simulator has no camera or step counter, so the Object scan, Brush teeth, Daylight, Pushups and Walk screens need a real iPhone.
 
 ```sh
 xcodebuild test -project Weeks.xcodeproj -scheme Weeks -destination 'platform=iOS Simulator,name=iPhone 17 Pro'

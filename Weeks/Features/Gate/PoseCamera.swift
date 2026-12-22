@@ -2,14 +2,14 @@ import SwiftUI
 import AVFoundation
 import Vision
 
-/// Runs the front camera and reports an elbow angle per frame, or nil when no one is in a pushup position.
-// Unchecked: session setup stays on `queue`, and `onReading` is set before the session starts.
+/// Runs the front camera and reports where the body's joints are in each frame.
+// Unchecked: session setup stays on `queue`, and `onJoints` is set before the session starts.
 final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     enum Status { case starting, running, denied, unavailable }
 
     let session = AVCaptureSession()
-    /// Called on the main thread.
-    var onReading: ((Double?) -> Void)?
+    /// Called on the main thread, in pixels from the bottom left. Empty when no one is seen.
+    var onJoints: (([VNHumanBodyPoseObservation.JointName: CGPoint]) -> Void)?
     private let queue = DispatchQueue(label: "weeks.pose")
 
     func start() async -> Status {
@@ -54,29 +54,17 @@ final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let request = VNDetectHumanBodyPoseRequest()
         try? VNImageRequestHandler(cvPixelBuffer: buffer).perform([request])
-        let angle = request.results?.first.flatMap {
-            Self.elbowAngle($0, width: CGFloat(CVPixelBufferGetWidth(buffer)), height: CGFloat(CVPixelBufferGetHeight(buffer)))
-        }
-        DispatchQueue.main.async { self.onReading?(angle) }
+        let joints = Self.joints(request.results?.first, width: CGFloat(CVPixelBufferGetWidth(buffer)),
+                                 height: CGFloat(CVPixelBufferGetHeight(buffer)))
+        DispatchQueue.main.async { self.onJoints?(joints) }
     }
 
-    /// Uses whichever side of the body the camera sees.
-    private static func elbowAngle(_ body: VNHumanBodyPoseObservation, width: CGFloat, height: CGFloat) -> Double? {
-        typealias Joint = VNHumanBodyPoseObservation.JointName
-        let sides: [(Joint, Joint, Joint, Joint)] = [
-            (.leftShoulder, .leftElbow, .leftWrist, .leftHip),
-            (.rightShoulder, .rightElbow, .rightWrist, .rightHip),
-        ]
-        for (s, e, w, h) in sides {
-            // Vision's points are 0...1 on each axis, so scale them to pixels before measuring angles.
-            let points = [s, e, w, h].compactMap { name -> CGPoint? in
-                guard let p = try? body.recognizedPoint(name), p.confidence > 0.3 else { return nil }
-                return CGPoint(x: p.location.x * width, y: p.location.y * height)
-            }
-            guard points.count == 4, PushupCounter.isTorsoLevel(shoulder: points[0], hip: points[3]) else { continue }
-            return PushupCounter.angle(shoulder: points[0], elbow: points[1], wrist: points[2])
-        }
-        return nil
+    /// Vision's points are 0...1 on each axis, so they are scaled to pixels before anything is measured.
+    private static func joints(_ body: VNHumanBodyPoseObservation?, width: CGFloat,
+                               height: CGFloat) -> [VNHumanBodyPoseObservation.JointName: CGPoint] {
+        guard let points = try? body?.recognizedPoints(.all) else { return [:] }
+        return points.filter { $0.value.confidence > 0.3 }
+            .mapValues { CGPoint(x: $0.location.x * width, y: $0.location.y * height) }
     }
 }
 
