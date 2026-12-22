@@ -1,17 +1,14 @@
 import SwiftUI
 import SwiftData
-import UserNotifications
 
 struct OnboardingFlow: View {
     @Environment(\.modelContext) private var context
     @State private var vm = OnboardingViewModel()
-    @State private var unavailable = false
-
     var body: some View {
         Group {
             switch vm.step {
             case .splash: SplashStep(vm: vm)
-            case .welcome: WelcomeStep(vm: vm) { unavailable = true }
+            case .welcome: WelcomeStep(vm: vm)
             case .season: SeasonStep(vm: vm)
             case .birthday: BirthdayStep(vm: vm)
             case .horizon: HorizonStep(vm: vm)
@@ -32,12 +29,11 @@ struct OnboardingFlow: View {
             case .notifications: NotificationsStep(vm: vm)
             case .growing: GrowingStep(vm: vm)
             case .planReady: PlanReadyStep(vm: vm)
-            case .save: SaveStep(vm: vm) { unavailable = true }
-            case .paywall: PaywallStep { vm.finish(in: context) }
+            case .save: SaveStep(vm: vm)
+            case .paywall: PaywallStep(vm: vm) { vm.finish(in: context) }
             }
         }
         .animation(.easeInOut(duration: 0.3), value: vm.step)
-        .alert("Sign-in isn't available yet.", isPresented: $unavailable) {}
     }
 }
 
@@ -279,7 +275,6 @@ private struct SplashStep: View {
 
 private struct WelcomeStep: View {
     let vm: OnboardingViewModel
-    let signIn: () -> Void
 
     var body: some View {
         VStack(spacing: 16) {
@@ -299,10 +294,7 @@ private struct WelcomeStep: View {
             Spacer(minLength: 0)
             ButtonFooter {
                 PrimaryButton("Get started") { vm.next() }
-                Button(action: signIn) {
-                    Text("Already have an account? \(Text("Sign In").fontWeight(.semibold))").type(.body)
-                }
-                .buttonStyle(PressStyle())
+                Text("No account needed. Saved on this iPhone.").type(.body)
             }
         }
         .background(.white)
@@ -321,7 +313,7 @@ private struct SeasonStep: View {
             ForEach([("book", "Studying", "Classes, exams, late nights"), ("work", "Working", "Meetings and deadlines"),
                      ("heart", "Caring for others", "Family comes first"), ("sun", "Retired", "Time to enjoy"),
                      ("compass", "Figuring it out", "Between chapters")], id: \.1) { icon, title, detail in
-                OptionRow(icon: icon, title: title, detail: detail, selected: vm.season == title) { vm.season = title }
+                OptionRow(icon: icon, title: title, detail: detail, selected: vm.season == title) { vm.choose(season: title) }
             }
         } footer: {
             ContinueFooter { vm.next() }
@@ -744,7 +736,7 @@ private struct ForecastStep: View {
     var body: some View {
         Page(vm: vm) {
             Heading(title: "One change, a different life",
-                    detail: "Free weeks from now to age \(vm.lifespanYears), using your numbers.")
+                    detail: "Free weeks from now to age \(vm.lifespanYears). The totals are yours.")
             VStack(spacing: 8) {
                 HStack(spacing: 14) {
                     key(OL.green, "With your intervention")
@@ -795,7 +787,7 @@ private struct PullsStep: View {
 
     var body: some View {
         Page(vm: vm, spacing: 10) {
-            Heading(title: "What pulls you off course?", detail: "We interrupt these first.")
+            Heading(title: "What pulls you off course?", detail: "Naming them is the first step.")
             Color.clear.frame(height: 6)
             ForEach([("bed", "Scrolling in bed"), ("phone", "Opening apps on autopilot"), ("moon", "Late nights"),
                      ("compass", "No plan for free time"), ("clock", "Hitting snooze"), ("spark", "Boredom")],
@@ -821,7 +813,7 @@ private struct InterventionStep: View {
                     FloatingNote(icon: "pause", title: "Instagram is paused", detail: "Take one breath first")
                         .padding(16)
                 }
-            row(1, "Wake", "A short win before your apps open")
+            row(1, "Wake", "A short win to start your day")
             row(2, "Pause", "A breath before a paused app")
             row(3, "Choose", "You decide what the moment is for")
         } footer: {
@@ -914,8 +906,7 @@ private struct GoodHandsStep: View {
             VStack(spacing: 6) {
                 Icon("lock", 20)
                 Text("Your answers are yours").type(.option)
-                // TODO: backup doesn't exist yet, though this line from Figma offers it.
-                Text("Never sold. You choose whether to back them up.").type(.caption, OL.muted)
+                Text("Never sold. Saved on this iPhone.").type(.caption, OL.muted)
             }
             .padding(16)
             .frame(maxWidth: .infinity)
@@ -929,24 +920,36 @@ private struct GoodHandsStep: View {
 // MARK: - 21–24
 
 private struct ScreenTimeStep: View {
-    let vm: OnboardingViewModel
+    @Bindable var vm: OnboardingViewModel
+    @State private var accessFailed = false
+    @State private var requesting = false
 
     var body: some View {
         Page(vm: vm) {
-            Heading(title: "Let Onelife step in", detail: "Allow Screen Time so we can pause the apps you pick.")
+            Heading(title: "Let Onelife step in",
+                    detail: "Tap the apps you want to pause. Screen Time access is for blocking websites.")
             diagram
         } footer: {
             ButtonFooter {
-                PrimaryButton("Allow Screen Time") {
-                    Task {
-                        // Fails without the Family Controls capability; onboarding goes on either way.
-                        try? await WebBlocker.requestAccess()
-                        vm.next()
-                    }
-                }
+                PrimaryButton("Allow Screen Time", action: allow)
                 Button { vm.next() } label: { Text("Not now").type(.caption, OL.muted) }
                     .buttonStyle(PressStyle())
             }
+        }
+        .alert("Screen Time access isn't available.", isPresented: $accessFailed) {
+            Button("Continue") { vm.next() }
+        } message: {
+            Text("Websites won't be blocked. It may have been declined, or this build lacks the Family Controls capability. Everything else works.")
+        }
+    }
+
+    private func allow() {
+        guard !requesting else { return }
+        requesting = true
+        Task {
+            try? await WebBlocker.requestAccess()
+            requesting = false
+            if WebBlocker.isAuthorized { vm.next() } else { accessFailed = true }
         }
     }
 
@@ -960,10 +963,9 @@ private struct ScreenTimeStep: View {
             pill("Instagram").offset(x: 12, y: 90)
             pill("TikTok").offset(x: 40, y: 190)
             pill("YouTube").offset(x: 248, y: 130)
-            pill("Games").offset(x: 236, y: 250)
+            pill("Reddit").offset(x: 236, y: 250)
         }
         .frame(width: 345, height: 340, alignment: .topLeading)
-        .accessibilityHidden(true)
     }
 
     private func tile(_ icon: String, _ fill: Color, _ color: Color) -> some View {
@@ -974,10 +976,20 @@ private struct ScreenTimeStep: View {
     }
 
     private func pill(_ title: String) -> some View {
-        Text(title).type(.caption)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .card(radius: 17, shadow: 0.08)
+        let selected = vm.pausedApps.contains(title)
+        return Button { vm.pausedApps.formSymmetricDifference([title]) } label: {
+            let text = Text(title).type(.caption, selected ? .white : OL.ink)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            if selected {
+                text.softCard(radius: 17, fill: OL.ink)
+            } else {
+                text.card(radius: 17, shadow: 0.08)
+            }
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("Pause \(title)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -990,7 +1002,7 @@ private struct WakeStep: View {
             PhotoCard(name: "PhotoMorning", height: 250)
                 .overlay(alignment: .bottomLeading) {
                     FloatingNote(icon: "sun", title: "Morning win · \(vm.wakeHour):00",
-                                 detail: "Apps open when you’re done")
+                                 detail: "One small win to start")
                         .padding(16)
                 }
             ZStack {
@@ -1009,36 +1021,43 @@ private struct ChallengeStep: View {
 
     var body: some View {
         Page(vm: vm, spacing: 10) {
-            Heading(title: "Pick your morning win", detail: "Finish it and your apps open.")
+            Heading(title: "Pick your morning win", detail: "Finish it and your day starts.")
             Color.clear.frame(height: 8)
-            row("math", "Mental math", "A quick sprint to wake your head", .mathSprint)
-            row("weight", "Pushups, squats", "Get your body going", .pushups)
-            // Scanning isn't built yet, so it can't be chosen.
-            row("qr", "Scan an object", "Get out of bed to reach it", .qrScan)
-            row(nil, "Morning routine", "A short task to get your day started", .brushTeeth)
+            ForEach(ChallengeKind.available) { kind in
+                let (icon, title, detail) = row(kind)
+                OptionRow(icon: icon, title: title, detail: detail, selected: vm.challenge == kind) {
+                    vm.challenge = kind
+                }
+            }
         } footer: {
             ContinueFooter { vm.next() }
         }
     }
 
-    private func row(_ icon: String?, _ title: String, _ detail: String, _ kind: ChallengeKind) -> some View {
-        OptionRow(icon: icon, title: title, detail: detail, selected: vm.challenge == kind) {
-            if ChallengeKind.available.contains(kind) { vm.challenge = kind }
+    private func row(_ kind: ChallengeKind) -> (String?, String, String) {
+        switch kind {
+        case .mathSprint: ("math", "Mental math", "A quick sprint to wake your head")
+        case .pushups: ("weight", "Pushups", "Get your body going")
+        case .qrScan: ("qr", "Scan a code", "Register your code in Settings first")
+        case .brushTeeth: (nil, "Brush teeth", "A short task to get your day started")
+        case .walk: ("walk", "Walk", "A few steps to get moving")
+        case .daylight: ("sun", "Daylight", "Show the camera some daylight")
+        case .sentence: ("book", "One sentence", "What is today for?")
         }
-        .disabled(!ChallengeKind.available.contains(kind))
     }
 }
 
 private struct NotificationsStep: View {
     let vm: OnboardingViewModel
+    @State private var denied = false
 
     var body: some View {
         Page(vm: vm) {
             ZStack(alignment: .topLeading) {
-                FloatingNote(icon: "spark", title: "You won back 40 minutes", detail: "Nice. That was yours.")
+                FloatingNote(icon: "spark", title: "Your week is complete", detail: "Take a minute to look back")
                     .opacity(0.6)
                     .offset(x: 40, y: 70)
-                FloatingNote(icon: "bell", title: "Your week is waiting", detail: "One small win before you scroll")
+                FloatingNote(icon: "bell", title: "Morning win", detail: "Your challenge is ready")
                     .offset(x: 8)
             }
             .frame(maxWidth: .infinity, minHeight: 140, maxHeight: 140, alignment: .topLeading)
@@ -1059,6 +1078,11 @@ private struct NotificationsStep: View {
         } footer: {
             ContinueFooter { vm.next() }
         }
+        .alert("Notifications are off.", isPresented: $denied) {
+            Button("Continue") { vm.next() }
+        } message: {
+            Text("No reminders will arrive. You can turn them on later in iOS Settings.")
+        }
     }
 
     private func answer(_ title: String, _ fill: Color, _ color: Color, action: @escaping () -> Void) -> some View {
@@ -1070,8 +1094,7 @@ private struct NotificationsStep: View {
 
     private func allow() {
         Task {
-            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-            vm.next()
+            if await Reminders.requestPermission() { vm.next() } else { denied = true }
         }
     }
 }
@@ -1138,14 +1161,14 @@ private struct PlanReadyStep: View {
         let phoneGoal = max(0, vm.hours.hours(for: .phone) - Double(vm.minutesBack) / 60)
         Page(vm: vm, spacing: 10) {
             IconCircle(icon: "check", diameter: 32, iconSize: 18, fill: OL.ink, color: .white)
-            Heading(title: "Your plan is ready", detail: "Win back \(timeText) a day, starting tomorrow.", centered: true)
+            Heading(title: "Your plan is ready", detail: "Your goal: win back \(timeText) a day, starting tomorrow.", centered: true)
             HStack(spacing: 12) {
                 tile("Free weeks", total.grouped, 0.7, OL.green)
                 tile("Wake", "\(vm.wakeHour):00", 0.6, OL.sun)
             }
             HStack(spacing: 12) {
                 tile("Phone goal", "\(hoursText(phoneGoal)) h", 0.55, OL.coral)
-                tile("Paused", "\(vm.distractions.count)", 0.4, Color(hex: 0x9CBBA7))
+                tile("To pause", "\(vm.pausedApps.count)", vm.pausedApps.isEmpty ? 0 : 0.4, Color(hex: 0x9CBBA7))
             }
             VStack(spacing: 8) {
                 HStack {
@@ -1187,30 +1210,20 @@ private struct PlanReadyStep: View {
 
 private struct SaveStep: View {
     let vm: OnboardingViewModel
-    let signIn: () -> Void
 
     var body: some View {
         Page(vm: vm) {
-            Heading(title: "Save your progress", detail: "Sign in so your weeks follow you to a new phone.",
+            Heading(title: "Saved on this iPhone", detail: "No account needed. Your weeks are stored on this iPhone.",
                     centered: true)
             Color.clear.frame(height: 150)
-            PrimaryButton("Sign in with Apple", action: signIn)
-            Button(action: signIn) {
-                Text("Sign in with Google").type(.option)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 59)
-                    .overlay(Capsule().strokeBorder(OL.ink, lineWidth: 1.5))
-            }
-            .buttonStyle(PressStyle())
         } footer: {
-            Button { vm.next() } label: { Text("Skip for now").type(.caption, OL.muted) }
-                .buttonStyle(PressStyle())
-                .padding(.vertical, 8)
+            ContinueFooter { vm.next() }
         }
     }
 }
 
 private struct PaywallStep: View {
+    let vm: OnboardingViewModel
     let finish: () -> Void
 
     var body: some View {
@@ -1218,19 +1231,20 @@ private struct PaywallStep: View {
             Text("Start growing your weeks").type(.title).minimumScaleFactor(0.8).lineLimit(1)
             PhotoCard(name: "PhotoFriends", height: 240)
                 .overlay(alignment: .bottomLeading) {
-                    FloatingNote(icon: "users", title: "194 → 324 free weeks", detail: "With 1 hour back a day")
+                    FloatingNote(icon: "users",
+                                 title: "\(vm.freeWeeks.grouped) → \((vm.freeWeeks + vm.weeksWon).grouped) free weeks",
+                                 detail: "With \(vm.minutesBack) minutes back a day")
                         .padding(16)
                 }
             VStack(spacing: 12) {
-                row("lock", "Today", "Your first pause and morning win")
-                row("clock", "This week", "See phone time become free time")
-                row("spark", "During beta", "Everything is free")
+                row("lock", "Tomorrow", "Your first morning win")
+                row("clock", "This week", "Log the moments you chose")
+                row("spark", "Always yours", "Saved on this iPhone")
             }
             .padding(.top, 6)
         } footer: {
             ButtonFooter {
-                PrimaryButton("Start free", action: finish)
-                Text("Free during beta · Restore").type(.caption, OL.muted)
+                PrimaryButton("Continue", action: finish)
             }
         }
     }

@@ -31,6 +31,8 @@ final class OnboardingViewModel {
     var wantMore: Set<String> = ["Friendships", "Movement"]
     var minutesBack = 60
     var distractions: Set<String> = ["Scrolling in bed", "Opening apps on autopilot"]
+    /// Apps picked to pause.
+    var pausedApps: Set<String> = []
     var wakeHour = 7
     var challenge = ChallengeKind.mathSprint
 
@@ -50,6 +52,11 @@ final class OnboardingViewModel {
         return TimeAllocation.leisureWeeks(hours: better, futureWeeks: snapshot.weeksLeft) - freeWeeks
     }
 
+    func choose(season new: String) {
+        hours = OnboardingPlan.hours(hours, changingSeasonFrom: season, to: new)
+        season = new
+    }
+
     func next() {
         guard let following = Step(rawValue: step.rawValue + 1) else { return }
         step = following
@@ -65,6 +72,12 @@ final class OnboardingViewModel {
 
     func finish(in context: ModelContext) {
         let ordered = WantMore.options.filter(wantMore.contains)
+        // Clears anything a reset that was cut short left behind.
+        DataReset.deleteModels(in: context)
+        for app in pausedApps.sorted() {
+            context.insert(PauseRule(name: app, delaySeconds: OnboardingPlan.pauseDelay(distractions: distractions)))
+        }
+        UserDefaults.standard.set(minutesBack, forKey: "dailyGoalMinutes")
         context.insert(UserProfile(birthdate: birthdate, lifespanYears: lifespanYears,
                                    hours: hours, wantMore: ordered))
         let wakeMinutes = wakeHour * 60
@@ -80,5 +93,6 @@ final class OnboardingViewModel {
             // SwiftData's autosave will try again; the inserted objects stay in the context.
             Logger(subsystem: "weeks", category: "store").error("Saving onboarding failed: \(error)")
         }
+        Reminders.refresh(context: context)
     }
 }
