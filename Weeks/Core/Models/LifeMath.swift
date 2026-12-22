@@ -60,6 +60,13 @@ enum LifeMath {
         return DateInterval(start: start, end: end)
     }
 
+    /// The key a record about a life week is stored under: its middle day, so that a change of
+    /// time zone, which can move the week's first day by one, leaves the record in the same week.
+    static func weekKey(week index: Int, birthdate: Date, calendar: Calendar = .current) -> Int {
+        let start = dateRange(week: index, birthdate: birthdate, calendar: calendar).start
+        return dayKey(calendar.date(byAdding: .day, value: 3, to: start) ?? start, calendar: calendar)
+    }
+
     /// A date as yyyymmdd. Used to store per-week data by date, so it stays put if the birthdate is edited.
     static func dayKey(_ date: Date, calendar: Calendar = .current) -> Int {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
