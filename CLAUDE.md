@@ -2,11 +2,11 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Weeks (repo name "onelife") is an iOS app that shows your life as a grid of weeks, with a morning challenge gate and website blocking. SwiftUI and SwiftData, iOS 17+, iPhone only, no third-party dependencies, no server.
+Weeks (repo name "onelife", shown as "Onelife" in the designs) is an iOS app that shows your life as a grid of weeks, with a morning challenge gate and website blocking. SwiftUI and SwiftData, iOS 17+, iPhone only, no third-party dependencies, no server.
 
 - Design file: [Onelife Elements on Figma](https://www.figma.com/design/ZVYFLTnhdZjQYpOZu115Dt/Onelife-Elements?node-id=27-2&m=dev) (file key `ZVYFLTnhdZjQYpOZu115Dt`, node `27:2`)
   - App screens are on the page "Onelife · App" (`46:126`), in sections by tab. The linked node is the onboarding page.
-  - **Figma and the code do not match.** Figma is "Onelife": light, green accent, the `Onelife v3` variables, a tab bar (Today, Life, Pauses, Settings). The code is "Weeks": dark, amber, no tabs. Ask which to follow before restyling app code. New Figma screens follow the Figma style.
+  - **The code follows Figma** ("Onelife": light, green accent, a tab bar with Today, Life, Pauses, Settings). Match Figma exactly when building or restyling screens.
 - Feature backlog and inspiration: [ideas.md](ideas.md). Read it before proposing or planning a feature. It is a list of options, not a commitment.
 - The GitHub repo is public.
 
@@ -34,13 +34,20 @@ xcrun simctl launch booted com.example.weeks -seedProfile 1
 xcrun simctl io booted screenshot out.png
 ```
 
-Debug-only launch arguments: `-seedProfile 1`, `-startStep 0...3` (onboarding), `-openSheet settings|week|blocking`, `-challenge mathSprint|pushups|brushTeeth`, `-morningGateEnabled 1`. Prefer a temporary simulator (`simctl create`, delete afterwards) over the user's booted one when seeding data.
+Debug-only launch arguments:
+
+- `-seedProfile 1` skips onboarding with sample data.
+- `-tab today|life|pauses|settings`, `-segment whole|ahead|websites`, `-screen <name>` (names are in `AppShell`, e.g. `howSpent`, `alarm`, `logMoment`).
+- `-startStep 0...23` (onboarding), `-zoomPhase 0...4`.
+- `-challenge mathSprint|pushups|brushTeeth`, `-gateStep challenge|won`, `-pauseStep shield|breathe|own|choose|chose|limit`, `-morningGateEnabled 1`.
+
+Prefer a temporary simulator (`simctl create`, delete afterwards) over the user's booted one when seeding data.
 
 Folders are Xcode synchronized groups: new files are picked up without editing `project.pbxproj`.
 
 ## Architecture
 
-`RootView` is the router and the only place app-wide state is combined: onboarding if there is no finished profile, `GateView` if the morning gate is locked, otherwise `HomeView`. It also pushes the active blocklist to `WebBlocker`.
+`RootView` is the router and the only place app-wide state is combined: onboarding if there is no finished profile, `GateView` if the morning gate is locked, otherwise `AppShell`. It also pushes the active blocklist to `WebBlocker`. `AppShell` owns the tab bar and a `NavigationStack`; screens navigate through `Router` and the `Route` enum.
 
 `Core/` holds logic with no views, and is what the tests cover. Put rules there and keep views thin.
 
@@ -56,9 +63,11 @@ Folders are Xcode synchronized groups: new files are picked up without editing `
 
 **Website blocking.** Uses Screen Time (`ManagedSettings`). The Family Controls entitlement is deliberately not in the project, since it could stop a device build from signing. Without it authorization fails and nothing is blocked. There is no background extension, so "Until challenge" only engages once the app is opened.
 
-## Design rules (current code)
+## Design rules
 
-Colors, type, spacing, motion and haptics come from `DesignSystem/`. The app is dark only. Amber (`Palette.amber`) means time left or the current week, so avoid it as a general accent. Copy is short and calm.
+Tokens and components are in `DesignSystem/Onelife/` (`OL` colors, `TextStyle`, `Screen`, `PrimaryButton`, `Icon`). The app is light only. Type uses the fixed sizes from Figma. Icons and photos are asset exports from Figma. Copy is short and calm.
+
+Some screens show sample content because nothing stores or measures it yet: time taken back, pauses, moments, weekly recap, chapters, app limits. App pauses need the Family Controls entitlement and extensions. Sign-in, payments and scheduled notifications do not exist.
 
 ## Agents
 

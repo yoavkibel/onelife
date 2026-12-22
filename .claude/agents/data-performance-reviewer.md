@@ -1,6 +1,6 @@
 ---
 name: data-performance-reviewer
-description: Reviews the data layer and performance of Weeks, the closest thing it has to a backend. Use for "optimize", "it's slow", "backend review", and after changes to SwiftData models, migrations, TimePlan encoding, date math or LifeGrid drawing.
+description: Reviews the data layer and performance of Weeks, the closest thing it has to a backend. Use for "optimize", "it's slow", "backend review", and after changes to SwiftData models, migrations, TimePlan encoding, date math or week grid drawing.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---
