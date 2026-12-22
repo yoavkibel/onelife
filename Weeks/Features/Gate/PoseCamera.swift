@@ -13,6 +13,10 @@ final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     private let queue = DispatchQueue(label: "weeks.pose")
 
     func start() async -> Status {
+        // Checked first, so a device without a camera is never asked for permission.
+        guard AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) != nil else {
+            return .unavailable
+        }
         guard await AVCaptureDevice.requestAccess(for: .video) else { return .denied }
         return await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: self.configure()) }

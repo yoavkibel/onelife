@@ -147,7 +147,7 @@ struct AlarmScreen: View {
         case .mathSprint: "Five sums"
         case .pushups: "Pushups"
         case .brushTeeth: "Brush your teeth"
-        case .qrScan: "Scan your code"
+        case .objectScan: RegisteredObject.load().map { "Find your \($0.name.lowercased())" } ?? "Find your object"
         case .walk: "A short walk"
         case .daylight: "Find some daylight"
         case .sentence: "One sentence"
@@ -400,14 +400,16 @@ struct ChooseChallengeView: View {
     @Environment(\.modelContext) private var context
     @Query private var settings: [UserSettings]
     @State private var selection: ChallengeKind?
-    @State private var hasCode = ScanCode.isRegistered()
+    @State private var hasObject = RegisteredObject.load() != nil
     @State private var registering = false
     @State private var trying = false
+    @State private var saving = false
+    @State private var accessOff = false
 
     private let options: [(ChallengeKind, String)] = [
         (.mathSprint, "5 sums · about 1 min"),
         (.pushups, "15 reps, counted by camera"),
-        (.qrScan, "Scan the code in your bathroom"),
+        (.objectScan, "Find something you picked"),
         (.walk, "100 steps to get moving"),
         (.daylight, "Show the camera some daylight"),
         (.sentence, "What is today for?"),
@@ -415,7 +417,13 @@ struct ChooseChallengeView: View {
     ]
 
     private var current: ChallengeKind { selection ?? settings.first?.challenge ?? .mathSprint }
-    private var needsCode: Bool { current == .qrScan && !hasCode }
+    private var needsObject: Bool { current == .objectScan && !hasObject }
+
+    /// Before the wake time, a change already applies this morning.
+    private var saveTitle: String {
+        let past = MorningGate.isLocked(wakeMinutes: settings.first?.wakeMinutes ?? 7 * 60, attempts: [])
+        return past ? "Set for tomorrow" : "Save"
+    }
 
     var body: some View {
         Screen(photo: "BgMorning", spacing: 10) {
@@ -448,20 +456,25 @@ struct ChooseChallengeView: View {
             }
         } footer: {
             ButtonFooter {
-                PrimaryButton(needsCode ? "Register your code" : "Set for tomorrow") {
-                    if needsCode { registering = true } else { save() }
+                PrimaryButton(needsObject ? "Set up your object" : saveTitle) {
+                    if needsObject { registering = true } else { save() }
                 }
                 HStack(spacing: 24) {
                     link("Try it now") { trying = true }
-                    if current == .qrScan && hasCode { link("Scan a new code") { registering = true } }
+                    if current == .objectScan && hasObject { link("Pick a new object") { registering = true } }
                 }
             }
         }
         .fullScreenCover(isPresented: $registering) {
-            NavigationStack { RegisterCodeView { hasCode = true } }
+            NavigationStack { ObjectSetupView { hasObject = true } }
         }
         .fullScreenCover(isPresented: $trying) {
             TryChallengeView(kind: current, wakeMinutes: settings.first?.wakeMinutes ?? 7 * 60)
+        }
+        .alert("Access is off", isPresented: $accessOff) {
+            Button("OK") { router.back() }
+        } message: {
+            Text("Allow it in iOS Settings, or switch to math in the morning.")
         }
     }
 
@@ -477,7 +490,11 @@ struct ChooseChallengeView: View {
             context.insert(UserSettings(challenge: current))
         }
         try? context.save() // Autosave retries; the change is already in the context.
-        router.back()
+        guard !saving else { return }
+        saving = true
+        Task {
+            if await ChallengeAccess.request(for: current) { router.back() } else { accessOff = true }
+        }
     }
 }
 

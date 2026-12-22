@@ -1018,6 +1018,9 @@ private struct WakeStep: View {
 
 private struct ChallengeStep: View {
     @Bindable var vm: OnboardingViewModel
+    @State private var settingUp = false
+    @State private var continuing = false
+    @State private var accessOff = false
 
     var body: some View {
         Page(vm: vm, spacing: 10) {
@@ -1030,7 +1033,28 @@ private struct ChallengeStep: View {
                 }
             }
         } footer: {
-            ContinueFooter { vm.next() }
+            ContinueFooter {
+                if vm.challenge == .objectScan && RegisteredObject.load() == nil { settingUp = true }
+                else { proceed() }
+            }
+        }
+        // Moves on whether the object was set up or left for later.
+        .fullScreenCover(isPresented: $settingUp, onDismiss: proceed) {
+            NavigationStack { ObjectSetupView(cancelTitle: "Later") {} }
+        }
+        .alert("Access is off", isPresented: $accessOff) {
+            Button("Continue") { vm.next() }
+        } message: {
+            Text("Allow it in iOS Settings, or switch to math in the morning.")
+        }
+    }
+
+    private func proceed() {
+        guard !continuing else { return }
+        continuing = true
+        Task {
+            if await ChallengeAccess.request(for: vm.challenge) { vm.next() }
+            else { accessOff = true }
         }
     }
 
@@ -1038,7 +1062,7 @@ private struct ChallengeStep: View {
         switch kind {
         case .mathSprint: ("math", "Mental math", "A quick sprint to wake your head")
         case .pushups: ("weight", "Pushups", "Get your body going")
-        case .qrScan: ("qr", "Scan a code", "Register your code in Settings first")
+        case .objectScan: ("qr", "Scan an object", "Find something away from your bed")
         case .brushTeeth: (nil, "Brush teeth", "A short task to get your day started")
         case .walk: ("walk", "Walk", "A few steps to get moving")
         case .daylight: ("sun", "Daylight", "Show the camera some daylight")

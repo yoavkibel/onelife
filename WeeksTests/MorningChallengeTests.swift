@@ -2,17 +2,28 @@ import XCTest
 @testable import Weeks
 
 final class MorningChallengeTests: XCTestCase {
-    func testOnlyTheRegisteredCodeMatches() {
-        let defaults = UserDefaults(suiteName: #function)!
-        defaults.removePersistentDomain(forName: #function)
-        XCTAssertFalse(ScanCode.isRegistered(in: defaults))
-        XCTAssertFalse(ScanCode.matches("bathroom", in: defaults))
+    func testObjectThresholdSitsBetweenTheObjectAndTheRoom() throws {
+        XCTAssertEqual(try XCTUnwrap(ObjectMatch.threshold(spread: 0.3, away: 0.7)), 0.5, accuracy: 0.001)
+        XCTAssertEqual(ObjectMatch.threshold(spread: 0.6, away: 1.2), ObjectMatch.matchMax)
+        XCTAssertNil(ObjectMatch.threshold(spread: 0.5, away: 0.6))
+    }
 
-        ScanCode.register("bathroom", in: defaults)
-        XCTAssertTrue(ScanCode.matches("bathroom", in: defaults))
-        XCTAssertFalse(ScanCode.matches("bedroom", in: defaults))
-        XCTAssertNotEqual(defaults.string(forKey: ScanCode.key), "bathroom")
-        defaults.removePersistentDomain(forName: #function)
+    func testSetupShotsMustBeOfTheSameThing() {
+        XCTAssertTrue(ObjectMatch.isSameObject(distances: []))
+        XCTAssertTrue(ObjectMatch.isSameObject(distances: [0.9, 0.4]))
+        XCTAssertFalse(ObjectMatch.isSameObject(distances: [0.9, 0.8]))
+    }
+
+    func testObjectNeedsMatchesInARow() {
+        var scan = ObjectScan(goal: 3)
+        for distance: Float in [0.4, 0.4, 0.9, 0.4, 0.4] { scan.update(distance: distance, threshold: 0.5) }
+        XCTAssertFalse(scan.isComplete)
+        scan.update(distance: 0.5, threshold: 0.5)
+        XCTAssertTrue(scan.isComplete)
+    }
+
+    func testObjectScanKeepsTheStoredNameOfQRScan() {
+        XCTAssertEqual(ChallengeKind(rawValue: "qrScan"), .objectScan)
     }
 
     func testWalkCountsUpToItsGoal() {

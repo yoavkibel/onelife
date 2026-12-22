@@ -1,14 +1,16 @@
 import Foundation
 
 enum ChallengeKind: String, CaseIterable, Identifiable, Codable {
-    case mathSprint, pushups, brushTeeth, qrScan, walk, daylight, sentence
+    case mathSprint, pushups, brushTeeth, walk, daylight, sentence
+    /// Stored under the name of the QR scan it replaced.
+    case objectScan = "qrScan"
     var id: String { rawValue }
     var title: String {
         switch self {
         case .mathSprint: return "Mental math"
         case .pushups: return "Pushups"
         case .brushTeeth: return "Brush teeth"
-        case .qrScan: return "QR scan"
+        case .objectScan: return "Object scan"
         case .walk: return "Walk"
         case .daylight: return "Daylight"
         case .sentence: return "One sentence"
