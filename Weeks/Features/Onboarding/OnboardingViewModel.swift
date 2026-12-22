@@ -5,57 +5,75 @@ import SwiftData
 
 @Observable
 final class OnboardingViewModel {
+    /// One case per numbered Figma screen, except 08–12, which are one zooming screen.
     enum Step: Int, CaseIterable {
-        // TODO(Stage 3): add wake time + challenge choice, then Screen Time permission, after wantMore.
-        case birth, day, reveal, wantMore
+        case splash, welcome, season, birthday, horizon, phone, day, zoom, grow, winBack, forecast, pulls,
+             intervention, tryBreathe, tryChoose, goodHands, screenTime, wake, challenge, notifications,
+             growing, planReady, save, paywall
     }
 
-    var step: Step = .birth
+    var step = Step.splash
 
     init() {
         #if DEBUG
         // Launch arg `-startStep 2` jumps to a step (0-based). Debug builds only.
-        if UserDefaults.standard.object(forKey: "startStep") != nil, let s = Step(rawValue: UserDefaults.standard.integer(forKey: "startStep")) { step = s }
+        if UserDefaults.standard.object(forKey: "startStep") != nil,
+           let requested = Step(rawValue: UserDefaults.standard.integer(forKey: "startStep")) {
+            step = requested
+        }
         #endif
     }
-    var birthdate: Date = Calendar.current.date(byAdding: .year, value: -30, to: Date()) ?? Date()
+
+    var season = "Working"
+    var birthdate = Calendar.current.date(from: DateComponents(year: 1996, month: 12, day: 14)) ?? Date()
     var lifespanYears = 90
     var hours = DailyHours()
-    var wantMore: Set<String> = []
+    var wantMore: Set<String> = ["Friendships", "Movement"]
+    var minutesBack = 60
+    var distractions: Set<String> = ["Scrolling in bed", "Opening apps on autopilot"]
+    var wakeHour = 7
+    var challenge = ChallengeKind.mathSprint
 
     var snapshot: LifeSnapshot {
         LifeMath.snapshot(birthdate: birthdate, lifespanYears: lifespanYears)
     }
 
-    var segments: [GridSegment] {
-        TimeAllocation.segments(hours: hours, futureWeeks: snapshot.weeksLeft)
-    }
-
-    var leisureWeeks: Int {
+    /// Whole weeks of free time left on the current typical day.
+    var freeWeeks: Int {
         TimeAllocation.leisureWeeks(hours: hours, futureWeeks: snapshot.weeksLeft)
     }
 
-    var canGoBack: Bool { step != .birth }
+    /// Extra free weeks from taking `minutesBack` a day off the phone.
+    var weeksWon: Int {
+        var better = hours
+        better.adjust(.phone, by: -Double(minutesBack) / 60)
+        return TimeAllocation.leisureWeeks(hours: better, futureWeeks: snapshot.weeksLeft) - freeWeeks
+    }
 
     func next() {
-        guard let n = Step(rawValue: step.rawValue + 1) else { return }
-        step = n
+        guard let following = Step(rawValue: step.rawValue + 1) else { return }
+        step = following
     }
 
     func back() {
-        guard let p = Step(rawValue: step.rawValue - 1) else { return }
-        step = p
-    }
-
-    func adjustLifespan(by delta: Int) {
-        lifespanYears = min(120, max(50, lifespanYears + delta))
+        // The progress screen advances by itself, so skip over it on the way back.
+        var previous = step.rawValue - 1
+        if previous == Step.growing.rawValue { previous -= 1 }
+        guard let target = Step(rawValue: previous) else { return }
+        step = target
     }
 
     func finish(in context: ModelContext) {
-        let ordered = WantMoreChips.options.filter { wantMore.contains($0) }
+        let ordered = WantMore.options.filter(wantMore.contains)
         context.insert(UserProfile(birthdate: birthdate, lifespanYears: lifespanYears,
                                    hours: hours, wantMore: ordered))
-        context.insert(UserSettings())
+        let wakeMinutes = wakeHour * 60
+        context.insert(UserSettings(wakeMinutes: wakeMinutes, challenge: challenge))
+        // The plan starts tomorrow: if today's wake time has passed, mark today as skipped.
+        if MorningGate.isLocked(wakeMinutes: wakeMinutes, attempts: []) {
+            context.insert(ChallengeResult(challenge: challenge, success: false, durationSeconds: 0))
+        }
+        UserDefaults.standard.set(true, forKey: "morningGateEnabled")
         do {
             try context.save()
         } catch {
