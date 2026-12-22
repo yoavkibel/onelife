@@ -173,6 +173,7 @@ struct HomeView: View {
 
     #if DEBUG
     private func reset() {
+        UserDefaults.standard.removeObject(forKey: "morningGateEnabled")
         try? context.delete(model: UserProfile.self)
         try? context.delete(model: UserSettings.self)
         try? context.delete(model: ChallengeResult.self)
