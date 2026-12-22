@@ -53,6 +53,14 @@ struct Blocklist: Equatable {
         return host
     }
 
+    /// What a listed site's row says. It must not claim a block that isn't in force.
+    static func status(enabled: Bool, authorized: Bool, mode: Mode, gateEnabled: Bool) -> String {
+        if !enabled { return "Not blocked · switched off" }
+        if !authorized { return "Not blocked · needs Screen Time" }
+        if mode == .always { return "Always blocked" }
+        return gateEnabled ? "Blocked until your challenge" : "Not blocked · morning gate is off"
+    }
+
     /// The domains that should be blocked right now.
     func active(enabled: Bool, mode: Mode, gateLocked: Bool) -> [String] {
         enabled && (mode == .always || gateLocked) ? domains : []
