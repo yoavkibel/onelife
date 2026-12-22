@@ -52,22 +52,25 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             // Access may have been granted since the last time.
             if phase == .active { WebBlocker.apply(activeBlocks) }
-            if phase == .active { now = Date() }
+            if phase == .active {
+                now = Date()
+                Reminders.refresh(context: context)
+            }
         }
         // Locks on time if the app is already open at the wake time.
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { now = $0 }
+        .task {
+            guard UserDefaults.standard.bool(forKey: DataReset.pendingKey) else { return }
+            DataReset.deleteModels(in: context)
+            try? context.save()
+            DataReset.clearDefaults()
+            WebBlocker.apply([])
+        }
         #if DEBUG
         .task {
             // Launch arg `-seedProfile 1` creates a sample profile so Home can be inspected. Debug builds only.
             if UserDefaults.standard.bool(forKey: "seedProfile"), profiles.isEmpty {
-                // The person in the Figma screens: week 1,566, with 12 mornings won.
-                let calendar = Calendar.current
-                let born = calendar.date(byAdding: .day, value: -1565 * 7, to: Date()) ?? Date()
-                context.insert(UserProfile(birthdate: born, lifespanYears: 90, hours: DailyHours(), wantMore: ["time with friends", "exercise", "making things"]))
-                for offset in [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] {
-                    let day = calendar.date(byAdding: .day, value: -offset, to: Date()) ?? Date()
-                    context.insert(ChallengeResult(date: day, challenge: .mathSprint, success: true, durationSeconds: 72))
-                }
+                SampleData.insert(into: context)
             }
         }
         #endif

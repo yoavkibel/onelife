@@ -21,7 +21,8 @@ enum Route: Hashable {
     // Life
     case weekDetail(Int), weeklyReview, chapters, howSpent, planWeek
     // Pauses
-    case editLimit, addWebsite, blockedPage, pauseFlow
+    /// The names are of the app or site concerned.
+    case editLimit(String), addWebsite, blockedPage(String), pauseFlow(String)
     // Mornings
     case alarm, chooseChallenge
     // Settings
@@ -51,6 +52,8 @@ final class Router {
 struct AppShell: View {
     let profile: UserProfile
     @State private var router = Router()
+    /// Set by the Shortcuts action: the app to pause, waiting to be shown.
+    @AppStorage(PauseRequest.key) private var pendingPause = ""
 
     var body: some View {
         @Bindable var router = router
@@ -59,6 +62,16 @@ struct AppShell: View {
         }
         .fullScreenCover(isPresented: $router.loggingMoment) { LogMomentView().environment(router) }
         .environment(router)
+        .onChange(of: pendingPause, initial: true) { _, name in
+            guard !name.isEmpty else { return }
+            // A request left over from while the gate or onboarding was showing is dropped.
+            let age = Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: PauseRequest.stampKey)
+            guard age < 120 else { pendingPause = ""; return }
+            router.loggingMoment = false
+            router.select(.pauses)
+            router.push(.pauseFlow(name))
+            pendingPause = ""
+        }
         #if DEBUG
         .onAppear(perform: openLaunchRoute)
         #endif
@@ -85,10 +98,10 @@ struct AppShell: View {
         case .chapters: ChaptersView(profile: profile)
         case .howSpent: HowSpentView(profile: profile)
         case .planWeek: PlanWeekView(profile: profile)
-        case .editLimit: EditLimitView()
+        case .editLimit(let name): EditLimitView(name: name)
         case .addWebsite: AddWebsiteView()
-        case .blockedPage: BlockedPageView(profile: profile)
-        case .pauseFlow: PauseFlowView()
+        case .blockedPage(let domain): BlockedPageView(profile: profile, domain: domain)
+        case .pauseFlow(let name): PauseFlowView(name: name)
         case .alarm: AlarmView()
         case .chooseChallenge: ChooseChallengeView()
         case .typicalDay: TypicalDayView(profile: profile)
@@ -108,8 +121,8 @@ struct AppShell: View {
         let routes: [String: Route] = [
             "weeklyRecap": .weeklyRecap, "growMore": .growMore, "morningsWon": .morningsWon,
             "weekDetail": .weekDetail(1565), "weeklyReview": .weeklyReview, "chapters": .chapters,
-            "howSpent": .howSpent, "planWeek": .planWeek, "editLimit": .editLimit, "addWebsite": .addWebsite,
-            "blockedPage": .blockedPage, "pauseFlow": .pauseFlow, "alarm": .alarm,
+            "howSpent": .howSpent, "planWeek": .planWeek, "editLimit": .editLimit("Instagram"), "addWebsite": .addWebsite,
+            "blockedPage": .blockedPage("instagram.com"), "pauseFlow": .pauseFlow("Instagram"), "alarm": .alarm,
             "chooseChallenge": .chooseChallenge, "typicalDay": .typicalDay,
         ]
         if let route = args.string(forKey: "screen").flatMap({ routes[$0] }) { router.path = [route] }
@@ -121,6 +134,12 @@ struct AppShell: View {
 /// Figma's tab bar: four tabs and a round button to log a moment.
 struct TabBar: View {
     @Environment(Router.self) private var router
+
+    /// False on phones with a home button, where the bar has no inset to reach into.
+    private var hasHomeIndicator: Bool {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return (window?.safeAreaInsets.bottom ?? 34) > 0
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -144,7 +163,7 @@ struct TabBar: View {
         .padding(.init(top: 10, leading: 28, bottom: 0, trailing: 20))
         .frame(height: 62, alignment: .top)
         // The bar ends 25pt above the screen's edge, inside the bottom safe area.
-        .padding(.bottom, -9)
+        .padding(.bottom, hasHomeIndicator ? -9 : 8)
     }
 }
 
