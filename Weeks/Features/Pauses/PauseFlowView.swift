@@ -138,7 +138,7 @@ struct PauseFlowView: View {
 
     private var breathe: some View {
         let left = seconds ?? delay
-        return Screen(photo: "BgPauses", spacing: 12, alignment: .center, scrolls: false) {
+        return Screen(photo: "BgDock", spacing: 12, alignment: .center, scrolls: false) {
             Color.clear.frame(height: 24)
             Text("Breathe first").type(.title)
             Text("The app can wait \(delay) seconds.").type(.body, OL.sub)
@@ -170,7 +170,7 @@ struct PauseFlowView: View {
         let needsLine = if case .ownIt = standing { true } else { false }
         let missingLine = needsLine && line.trimmingCharacters(in: .whitespaces).isEmpty
 
-        return Screen(photo: "BgPauses", spacing: 12) {
+        return Screen(photo: "BgDock", spacing: 12) {
             Text("Be honest. What is this for?").type(.title)
             Text(count == 1 ? "This is your first time reaching for \(app) today."
                             : "You have reached for \(app) \(count) times today.")
@@ -227,7 +227,7 @@ struct PauseFlowView: View {
     }
 
     private var choose: some View {
-        Screen(photo: "BgPauses", spacing: 12) {
+        Screen(photo: "BgDock", spacing: 12) {
             Text(reason == 2 ? "Bored is a good moment" : "Something better?")
                 .type(.title).minimumScaleFactor(0.8).lineLimit(1)
             Text("Spend it on something you said you wanted.").type(.body, OL.sub)
@@ -272,7 +272,7 @@ struct PauseFlowView: View {
 
     private var chose: some View {
         let good = today.filter(\.outcome.choseLife).count
-        return Screen(photo: "BgPauses", spacing: 12, alignment: .center, scrolls: false) {
+        return Screen(photo: "BgDock", spacing: 12, alignment: .center, scrolls: false) {
             Spacer()
             Ring(progress: Double(good) / Double(max(1, today.count)), diameter: 200) { Icon("check", 68) }
             Color.clear.frame(height: 16)
@@ -299,7 +299,7 @@ struct PauseFlowView: View {
         }
         let picked = owned ? range : min(max(1, Int(minutes)), range)
 
-        return Screen(photo: "BgPauses", spacing: 12) {
+        return Screen(photo: "BgNightstand", spacing: 12) {
             Text("Your call. Set the limit.").type(.title).minimumScaleFactor(0.8).lineLimit(1)
             Text("Onelife pauses it again the next time you open it after that.").type(.body, OL.sub)
             VStack(spacing: 12) {
@@ -337,7 +337,7 @@ struct PauseFlowView: View {
 
     /// Shown when Onelife can't open the app itself.
     private var switchBack: some View {
-        Screen(photo: "BgPauses", spacing: 12, alignment: .center, scrolls: false) {
+        Screen(photo: "BgDock", spacing: 12, alignment: .center, scrolls: false) {
             Spacer()
             IconCircle(icon: "clock", diameter: 88, iconSize: 44)
             Text("Switch to \(app)").type(.title).multilineTextAlignment(.center)

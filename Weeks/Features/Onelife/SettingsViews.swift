@@ -27,7 +27,7 @@ struct SettingsTabView: View {
 
     var body: some View {
         let wake = settings.first?.wakeMinutes ?? 7 * 60
-        Screen(photo: "BgToday", spacing: 8) {
+        Screen(photo: "BgSettings", spacing: 8) {
             Text("Settings").type(.title)
             Text("Your life").type(.caption, OL.sub)
             group {
@@ -288,7 +288,7 @@ struct TypicalDayView: View {
     var body: some View {
         let snapshot = profile.snapshot
         let free = TimeAllocation.segments(plan: draft.plan, snapshot: snapshot).freeWeeks
-        Screen(photo: "BgToday", spacing: 12) {
+        Screen(photo: "BgSettings", spacing: 12) {
             TitleBar(title: "My typical day") { router.back() }
             Segments(options: [(false, "Weekdays"), (true, "Weekends")], selection: $weekend)
             ForEach(LifeCategory.editable) { category in

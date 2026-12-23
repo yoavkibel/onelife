@@ -1,4 +1,5 @@
 import XCTest
+import Vision
 @testable import Weeks
 
 private let utc: Calendar = {
@@ -59,13 +60,66 @@ final class PushupCounterTests: XCTestCase {
     }
 }
 
-final class TimedTaskTests: XCTestCase {
-    func testCompletesAtTheGoalAndStops() {
-        var task = TimedTask.brushTeeth
-        task.tick(119)
-        XCTAssertFalse(task.isComplete)
-        task.tick(5)
-        XCTAssertTrue(task.isComplete)
-        XCTAssertEqual(task.remaining, 0)
+final class BrushDetectorTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 0)
+
+    /// Half a second apart. `x` is where the wrist is from the nose.
+    private func run(_ detector: inout BrushDetector, _ xs: [CGFloat?], from first: Int = 0, isLeft: Bool = false) {
+        for (index, x) in xs.enumerated() {
+            let reading = x.map {
+                BrushDetector.Reading(isLeft: isLeft, wrist: CGPoint(x: $0, y: -0.4), mouthDistance: 0.3)
+            }
+            detector.update(reading, at: start + Double(first + index) * 0.5)
+        }
+    }
+
+    private func strokes(_ count: Int) -> [CGFloat?] { (0..<count).map { $0.isMultiple(of: 2) ? 0.1 : 0.2 } }
+
+    func testMovingHandEarnsTimeAndAStillOneDoesNot() {
+        var moving = BrushDetector(goal: 10), still = BrushDetector(goal: 10)
+        run(&moving, strokes(9))
+        run(&still, Array(repeating: 0.1, count: 9))
+        XCTAssertEqual(moving.completed, 4)
+        XCTAssertEqual(still.completed, 0)
+    }
+
+    func testElectricBrushNeedsNoMovement() {
+        var detector = BrushDetector(electric: true, goal: 2)
+        run(&detector, Array(repeating: 0.1, count: 5))
+        XCTAssertTrue(detector.isComplete)
+    }
+
+    func testAPauseKeepsWhatWasEarned() {
+        var detector = BrushDetector(goal: 60)
+        run(&detector, strokes(9))
+        run(&detector, [nil, nil], from: 9)
+        XCTAssertEqual(detector.completed, 4)
+        XCTAssertFalse(detector.isBrushing)
+    }
+
+    func testAStallAddsAtMostHalfASecond() {
+        var detector = BrushDetector(electric: true, goal: 60)
+        run(&detector, [0.1])
+        run(&detector, [0.1], from: 100)
+        XCTAssertEqual(detector.completed, 0)
+    }
+
+    func testChangingHandsIsNotAStroke() {
+        var detector = BrushDetector(goal: 60)
+        run(&detector, [0.1])
+        run(&detector, [-0.1], from: 1, isLeft: true)
+        XCTAssertFalse(detector.isBrushing)
+    }
+
+    func testReadsTheHandByTheMouth() throws {
+        let joints: [VNHumanBodyPoseObservation.JointName: CGPoint] = [
+            .nose: CGPoint(x: 500, y: 1000), .leftShoulder: CGPoint(x: 700, y: 600),
+            .rightShoulder: CGPoint(x: 300, y: 600), .rightWrist: CGPoint(x: 500, y: 900),
+            .leftWrist: CGPoint(x: 800, y: 200),
+        ]
+        let reading = try XCTUnwrap(BrushDetector.reading(from: joints))
+        XCTAssertFalse(reading.isLeft)
+        XCTAssertEqual(reading.mouthDistance, 0.1, accuracy: 0.001)
+        XCTAssertNil(BrushDetector.reading(from: joints.filter { $0.key != .nose }))
     }
 }

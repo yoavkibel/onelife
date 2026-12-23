@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import Vision
 
 /// Counts pushups from the elbow angle: bend past `downAngle`, then straighten past `upAngle`.
 /// The gap between the two stops a wobble near one threshold from counting twice.
@@ -31,6 +32,21 @@ struct PushupCounter: ChallengeSession {
         } else if angle <= Self.downAngle, hasStartedUp {
             isDown = true
         }
+    }
+
+    /// The elbow angle of whichever side is seen in a pushup position, or nil.
+    static func elbowAngle(in joints: [VNHumanBodyPoseObservation.JointName: CGPoint]) -> Double? {
+        typealias Joint = VNHumanBodyPoseObservation.JointName
+        let sides: [(Joint, Joint, Joint, Joint)] = [
+            (.leftShoulder, .leftElbow, .leftWrist, .leftHip),
+            (.rightShoulder, .rightElbow, .rightWrist, .rightHip),
+        ]
+        for (s, e, w, h) in sides {
+            guard let shoulder = joints[s], let elbow = joints[e], let wrist = joints[w], let hip = joints[h],
+                  isTorsoLevel(shoulder: shoulder, hip: hip) else { continue }
+            return angle(shoulder: shoulder, elbow: elbow, wrist: wrist)
+        }
+        return nil
     }
 
     /// The angle at `elbow`, in degrees, from three points in the same units on both axes.

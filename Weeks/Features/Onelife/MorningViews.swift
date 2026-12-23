@@ -105,7 +105,7 @@ struct GateView: View {
                 MorningWonView(stats: MorningStats(results: results)) { celebrating = false }
             } else if started == nil {
                 AlarmScreen(wakeMinutes: wakeMinutes, week: profile.snapshot.currentWeekNumber,
-                            challenge: challenge) { started = Date() }
+                            day: LifeMath.dayOfWeek(birthdate: profile.birthdate), challenge: challenge) { started = Date() }
             } else {
                 ChallengeRunner(kind: challenge, wakeMinutes: wakeMinutes, done: finish, skip: skip,
                                 close: { started = nil })
@@ -139,6 +139,7 @@ struct GateView: View {
 struct AlarmScreen: View {
     let wakeMinutes: Int
     let week: Int
+    let day: Int
     let challenge: ChallengeKind
     let start: () -> Void
 
@@ -147,7 +148,7 @@ struct AlarmScreen: View {
         case .mathSprint: "Five sums"
         case .pushups: "Pushups"
         case .brushTeeth: "Brush your teeth"
-        case .qrScan: "Scan your code"
+        case .objectScan: RegisteredObject.load().map { "Find your \($0.name.lowercased())" } ?? "Find your object"
         case .walk: "A short walk"
         case .daylight: "Find some daylight"
         case .sentence: "One sentence"
@@ -156,12 +157,12 @@ struct AlarmScreen: View {
 
     var body: some View {
         DarkScreen {
-            backdropPhoto("BgMorning")
+            backdropPhoto("BgSunrise")
         } content: {
             VStack(spacing: 6) {
                 Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day())).type(.option, .white)
                 Text(String(format: "%d:%02d", wakeMinutes / 60, wakeMinutes % 60)).type(.hero, .white)
-                Text("Week \(week.grouped) · day \(weekday)").type(.body, .white)
+                Text("Week \(week.grouped) · day \(day)").type(.body, .white)
                 Text("\(invitation), then your day starts.")
                     .type(.caption, .white)
             }
@@ -172,7 +173,6 @@ struct AlarmScreen: View {
     }
 
     /// Monday is day 1.
-    private var weekday: Int { (Calendar.current.component(.weekday, from: Date()) + 5) % 7 + 1 }
 }
 
 struct MathScreen: View {
@@ -304,9 +304,9 @@ struct PushupScreen: View {
             ButtonFooter { PrimaryButton("Can’t today? Switch to math", action: switchToMath) }
         }
         .task {
-            camera.onReading = { angle in
+            camera.onJoints = { joints in
                 let before = counter.completed
-                counter.update(elbowAngle: angle)
+                counter.update(elbowAngle: PushupCounter.elbowAngle(in: joints))
                 guard counter.completed > before else { return }
                 Haptics.soft()
                 if counter.isComplete { done() }
@@ -323,42 +323,6 @@ struct PushupScreen: View {
         case .denied: "Allow camera access in Settings"
         case .unavailable: "No camera available"
         }
-    }
-}
-
-/// Brush teeth has no Figma screen, so it borrows the walk screen's ring.
-struct TimedScreen: View {
-    @State var task: TimedTask
-    let done: () -> Void
-    let skip: () -> Void
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var running = false
-
-    private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        Screen(photo: "BgMorning", spacing: 18) {
-            Text("Good morning").type(.option).frame(maxWidth: .infinity)
-            Text("Brush your teeth").type(.title)
-            Text("Two minutes and your day starts.").type(.body, OL.sub)
-            Ring(progress: Double(task.completed) / Double(task.goal), diameter: 260) {
-                Text(Duration.seconds(task.remaining).formatted(.time(pattern: .minuteSecond))).type(.hero)
-            }
-            .padding(.top, 30)
-            .frame(maxWidth: .infinity)
-        } footer: {
-            ButtonFooter {
-                PrimaryButton(running ? "Keep going" : "Start") { running = true }
-                SkipButton(skip: skip)
-            }
-        }
-        .onReceive(clock) { _ in
-            // The clock only runs while the app is on screen.
-            guard running, scenePhase == .active, !task.isComplete else { return }
-            task.tick()
-            if task.isComplete { done() }
-        }
-        .keepsAwake(running)
     }
 }
 
@@ -391,7 +355,7 @@ struct AlarmView: View {
     @Environment(Router.self) private var router
 
     var body: some View {
-        AlarmScreen(wakeMinutes: 7 * 60, week: 1566, challenge: .mathSprint) { router.back() }
+        AlarmScreen(wakeMinutes: 7 * 60, week: 1566, day: 1, challenge: .mathSprint) { router.back() }
     }
 }
 
@@ -400,22 +364,31 @@ struct ChooseChallengeView: View {
     @Environment(\.modelContext) private var context
     @Query private var settings: [UserSettings]
     @State private var selection: ChallengeKind?
-    @State private var hasCode = ScanCode.isRegistered()
+    @State private var hasObject = RegisteredObject.load() != nil
     @State private var registering = false
     @State private var trying = false
+    @State private var saving = false
+    @State private var accessOff = false
+    @AppStorage(BrushDetector.electricKey) private var electric = false
 
     private let options: [(ChallengeKind, String)] = [
         (.mathSprint, "5 sums · about 1 min"),
         (.pushups, "15 reps, counted by camera"),
-        (.qrScan, "Scan the code in your bathroom"),
+        (.objectScan, "Find something you picked"),
         (.walk, "100 steps to get moving"),
         (.daylight, "Show the camera some daylight"),
         (.sentence, "What is today for?"),
-        (.brushTeeth, "Two minutes on the clock"),
+        (.brushTeeth, "Two minutes, checked by camera"),
     ]
 
     private var current: ChallengeKind { selection ?? settings.first?.challenge ?? .mathSprint }
-    private var needsCode: Bool { current == .qrScan && !hasCode }
+    private var needsObject: Bool { current == .objectScan && !hasObject }
+
+    /// Before the wake time, a change already applies this morning.
+    private var saveTitle: String {
+        let past = MorningGate.isLocked(wakeMinutes: settings.first?.wakeMinutes ?? 7 * 60, attempts: [])
+        return past ? "Set for tomorrow" : "Save"
+    }
 
     var body: some View {
         Screen(photo: "BgMorning", spacing: 10) {
@@ -446,22 +419,28 @@ struct ChooseChallengeView: View {
                 .buttonStyle(PressStyle())
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
+            if current == .brushTeeth { BrushPicker(electric: $electric) }
         } footer: {
             ButtonFooter {
-                PrimaryButton(needsCode ? "Register your code" : "Set for tomorrow") {
-                    if needsCode { registering = true } else { save() }
+                PrimaryButton(needsObject ? "Set up your object" : saveTitle) {
+                    if needsObject { registering = true } else { save() }
                 }
                 HStack(spacing: 24) {
                     link("Try it now") { trying = true }
-                    if current == .qrScan && hasCode { link("Scan a new code") { registering = true } }
+                    if current == .objectScan && hasObject { link("Pick a new object") { registering = true } }
                 }
             }
         }
         .fullScreenCover(isPresented: $registering) {
-            NavigationStack { RegisterCodeView { hasCode = true } }
+            NavigationStack { ObjectSetupView { hasObject = true } }
         }
         .fullScreenCover(isPresented: $trying) {
             TryChallengeView(kind: current, wakeMinutes: settings.first?.wakeMinutes ?? 7 * 60)
+        }
+        .alert("Access is off", isPresented: $accessOff) {
+            Button("OK") { router.back() }
+        } message: {
+            Text("Allow it in iOS Settings, or switch to math in the morning.")
         }
     }
 
@@ -477,7 +456,11 @@ struct ChooseChallengeView: View {
             context.insert(UserSettings(challenge: current))
         }
         try? context.save() // Autosave retries; the change is already in the context.
-        router.back()
+        guard !saving else { return }
+        saving = true
+        Task {
+            if await ChallengeAccess.request(for: current) { router.back() } else { accessOff = true }
+        }
     }
 }
 

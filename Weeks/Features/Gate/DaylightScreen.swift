@@ -15,7 +15,7 @@ struct DaylightScreen: View {
             if status == .running {
                 CameraPreview(session: camera.session, gravity: .resizeAspectFill)
             } else {
-                backdropPhoto("BgPauses")
+                backdropPhoto("BgSunrise")
             }
         } content: {
             VStack(spacing: 14) {

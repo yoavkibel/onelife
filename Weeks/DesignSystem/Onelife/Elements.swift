@@ -147,6 +147,9 @@ struct Screen<Content: View, Footer: View>: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+                // Keeps scrolled content out from under the status bar.
+                .clipped()
             } else {
                 column.frame(maxHeight: .infinity, alignment: .top)
             }

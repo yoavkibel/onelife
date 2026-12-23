@@ -264,7 +264,7 @@ struct AddWebsiteView: View {
     @State private var picked: Blocklist.Mode?
 
     var body: some View {
-        Screen(photo: "BgPauses") {
+        Screen(photo: "BgNightstand") {
             HStack {
                 Button { router.back() } label: {
                     Text("×").type(.option)
@@ -362,7 +362,7 @@ struct EditLimitView: View {
     }
 
     var body: some View {
-        Screen(photo: "BgPauses", spacing: 16) {
+        Screen(photo: "BgNightstand", spacing: 16) {
             TitleBar(title: app) { router.back() }
             Text("How much is enough?").type(.title).minimumScaleFactor(0.8).lineLimit(1)
             VStack(spacing: 18) {
@@ -468,6 +468,11 @@ struct BlockedPageView: View {
         return "You blocked \(site) so week \(profile.snapshot.currentWeekNumber.grouped) could be yours."
     }
 
+    private var blocked: Bool {
+        !Blocklist.status(enabled: enabled, authorized: WebBlocker.isAuthorized,
+                          mode: mode, gateEnabled: gateEnabled).hasPrefix("Not blocked")
+    }
+
     var body: some View {
         Screen {
             Text(site).type(.caption, OL.muted)
@@ -489,7 +494,7 @@ struct BlockedPageView: View {
                 }
                 .frame(width: 84, height: 84)
                 .background(OL.ink, in: Circle())
-                Text("Not this week").type(.title)
+                Text(blocked ? "Not this week" : "Not blocked yet").type(.title)
                 Text(message)
                     .type(.body, OL.muted)
                     .multilineTextAlignment(.center)

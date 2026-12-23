@@ -226,7 +226,7 @@ struct WeeklyRecapView: View {
             .card()
             HStack(spacing: 10) {
                 comparison(recap.change)
-                stat(recap.strongest.map { $0.date.formatted(.dateTime.weekday(.abbreviated)) } ?? "–",
+                stat(recap.strongest.flatMap { $0.date == recap.hardest?.date ? nil : $0 }.map { $0.date.formatted(.dateTime.weekday(.abbreviated)) } ?? "–",
                      "your strongest day", OL.ink)
             }
             advice(recap)
