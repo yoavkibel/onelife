@@ -45,6 +45,13 @@ enum LifeMath {
         return max(0, days / 7)
     }
 
+    /// 1 to 7: which day of the life week `now` is.
+    static func dayOfWeek(birthdate: Date, now: Date = Date(), calendar: Calendar = .current) -> Int {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: birthdate),
+                                           to: calendar.startOfDay(for: now)).day ?? 0
+        return max(0, days) % 7 + 1
+    }
+
     static func snapshot(birthdate: Date, lifespanYears: Int, now: Date = Date(), calendar: Calendar = .current) -> LifeSnapshot {
         LifeSnapshot(
             lifespanYears: max(1, lifespanYears),

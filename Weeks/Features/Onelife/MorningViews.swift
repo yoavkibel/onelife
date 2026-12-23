@@ -105,7 +105,7 @@ struct GateView: View {
                 MorningWonView(stats: MorningStats(results: results)) { celebrating = false }
             } else if started == nil {
                 AlarmScreen(wakeMinutes: wakeMinutes, week: profile.snapshot.currentWeekNumber,
-                            challenge: challenge) { started = Date() }
+                            day: LifeMath.dayOfWeek(birthdate: profile.birthdate), challenge: challenge) { started = Date() }
             } else {
                 ChallengeRunner(kind: challenge, wakeMinutes: wakeMinutes, done: finish, skip: skip,
                                 close: { started = nil })
@@ -139,6 +139,7 @@ struct GateView: View {
 struct AlarmScreen: View {
     let wakeMinutes: Int
     let week: Int
+    let day: Int
     let challenge: ChallengeKind
     let start: () -> Void
 
@@ -156,12 +157,12 @@ struct AlarmScreen: View {
 
     var body: some View {
         DarkScreen {
-            backdropPhoto("BgMorning")
+            backdropPhoto("BgSunrise")
         } content: {
             VStack(spacing: 6) {
                 Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day())).type(.option, .white)
                 Text(String(format: "%d:%02d", wakeMinutes / 60, wakeMinutes % 60)).type(.hero, .white)
-                Text("Week \(week.grouped) · day \(weekday)").type(.body, .white)
+                Text("Week \(week.grouped) · day \(day)").type(.body, .white)
                 Text("\(invitation), then your day starts.")
                     .type(.caption, .white)
             }
@@ -172,7 +173,6 @@ struct AlarmScreen: View {
     }
 
     /// Monday is day 1.
-    private var weekday: Int { (Calendar.current.component(.weekday, from: Date()) + 5) % 7 + 1 }
 }
 
 struct MathScreen: View {
@@ -355,7 +355,7 @@ struct AlarmView: View {
     @Environment(Router.self) private var router
 
     var body: some View {
-        AlarmScreen(wakeMinutes: 7 * 60, week: 1566, challenge: .mathSprint) { router.back() }
+        AlarmScreen(wakeMinutes: 7 * 60, week: 1566, day: 1, challenge: .mathSprint) { router.back() }
     }
 }
 

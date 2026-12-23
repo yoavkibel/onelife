@@ -15,7 +15,7 @@ struct WalkScreen: View {
     @State private var pedometer = CMPedometer()
 
     var body: some View {
-        Screen(photo: "BgMorning", spacing: 18) {
+        Screen(photo: "BgLife", spacing: 18) {
             MorningHeader(close: close)
             Text("Walk it off").type(.title)
             Text(hint).type(.body, OL.sub)

@@ -17,7 +17,7 @@ struct SentenceScreen: View {
 
     var body: some View {
         let ready = DaySentence.isEnough(text)
-        Screen(photo: "BgMorning", spacing: 16) {
+        Screen(photo: "BgJournal", spacing: 16) {
             MorningHeader(close: close)
             Text("What is today for?").type(.title).minimumScaleFactor(0.8).lineLimit(1)
             Text("One full sentence starts your day.").type(.body, OL.sub)

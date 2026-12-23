@@ -77,7 +77,7 @@ struct LifeView: View {
 
     var body: some View {
         let segment = router.lifeSegment
-        Screen(photo: "BgLife", spacing: 12) {
+        Screen(photo: segment == .ahead ? "BgSuitcase" : "BgLife", spacing: 12) {
             HStack {
                 Text("Life").type(.title)
                 Spacer()
@@ -400,7 +400,7 @@ struct HowSpentView: View {
         }
         let total = max(1, segments.reduce(0) { $0 + $1.weeks })
 
-        return Screen(photo: "BgLife", spacing: 12) {
+        return Screen(photo: "BgKeepsakes", spacing: 12) {
             Button { router.back() } label: { Text("‹  How it’s spent").type(.title) }
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("Back")
@@ -485,7 +485,7 @@ struct WeekView: View {
         let week = range
         let logged = moments.filter { $0.date >= week.start && $0.date < week.end }
 
-        Screen(photo: "BgLife") {
+        Screen(photo: "BgJournal") {
             HStack {
                 CloseButton { router.back() }
                 Spacer()
@@ -673,7 +673,7 @@ struct WeeklyReviewView: View {
     var body: some View {
         let current = profile.snapshot.currentIndex
         let reviewed = week ?? current - 1
-        Screen(photo: "BgLife") {
+        Screen(photo: "BgJournal") {
             CloseButton { close() }
             if reviewed < 0 {
                 Text("No finished week yet").type(.title)
@@ -785,7 +785,7 @@ struct ChaptersView: View {
         let weeks = LifeHistory.chapterWeeks(starts: starts, lived: lived)
         let next = LifeHistory.weeks(after: snapshot.currentIndex, count: 1, total: snapshot.totalWeeks).first
 
-        Screen(photo: "BgLife") {
+        Screen(photo: "BgKeepsakes") {
             HStack {
                 Text("Chapters").type(.title)
                 Spacer()
@@ -823,8 +823,8 @@ struct ChaptersView: View {
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .add: ChapterEditor(profile: profile, chapter: nil, nextColor: chapters.count)
-            case .edit(let chapter): ChapterEditor(profile: profile, chapter: chapter, nextColor: 0)
+            case .add: ChapterEditor(profile: profile, chapter: nil, nextColor: chapters.count, isFirst: chapters.isEmpty)
+            case .edit(let chapter): ChapterEditor(profile: profile, chapter: chapter, nextColor: 0, isFirst: chapters.isEmpty)
             case .milestone:
                 PlanWeekView(profile: profile) { self.sheet = nil }.environment(router)
             }
@@ -890,6 +890,8 @@ private struct ChapterEditor: View {
     let profile: UserProfile
     let chapter: LifeChapter?
     let nextColor: Int
+    /// The first chapter starts at birth; later ones start today until changed.
+    var isFirst = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -904,7 +906,7 @@ private struct ChapterEditor: View {
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        Screen(photo: "BgLife") {
+        Screen(photo: "BgKeepsakes") {
             CloseButton { dismiss() }
             Text(chapter == nil ? "A new chapter" : "Edit chapter").type(.title)
             TextField("Name, like School years", text: $name)
@@ -966,6 +968,7 @@ private struct ChapterEditor: View {
         loaded = true
         guard let chapter else {
             color = nextColor % chapterColors.count
+            if isFirst { start = Calendar.current.startOfDay(for: profile.birthdate) }
             return
         }
         name = chapter.name
@@ -1025,7 +1028,7 @@ struct PlanWeekView: View {
         let snapshot = profile.snapshot
         // This week can still be planned or changed.
         let ahead = snapshot.currentIndex..<snapshot.totalWeeks
-        Screen(photo: "BgLife") {
+        Screen(photo: "BgSuitcase") {
             Button { close() } label: {
                 Text("×").type(.caption)
                     .frame(width: 36, height: 36)
